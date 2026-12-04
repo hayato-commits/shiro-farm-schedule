@@ -120,7 +120,7 @@ try{localStorage.setItem('shiro.farm.sync','https://script.google.com/macros/s/A
   }catch(e){}
 })();</script>
 <!-- しろう農園スケジュール管理アプリ v4.55 (2026-11-08 誤流入したテストデータ（山田農園・平良農園とその名簿・旧入力表・支払い済み等の行）を起動時に自動一掃) -->
-<meta name="application-version" content="6.10" />
+<meta name="application-version" content="6.11" />
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
 <meta name="theme-color" content="#D8E8CC" />
@@ -1501,7 +1501,7 @@ body{
   var SETKEYS=["shiro.farm.payinfo","shiro.farm.payunit","shiro.farm.payunit.last","shiro.farm.payunit.nama","shiro.farm.paydest",
                "shiro.farm.destlast","shiro.farm.dest","shiro.farm.destmst","shiro.farm.yld","shiro.farm.yldrng",
                "shiro.farm.product","shiro.farm.material","shiro.farm.material.bak","shiro.farm.material.schema","shiro.farm.material.inlog","shiro.farm.material.inlog.bak","shiro.farm.material.reorder","shiro.farm.material.reorderItem","shiro.farm.products","shiro.farm.pcal","shiro.farm.pcal.bak","shiro.farm.contract","shiro.farm.farmers",
-               "shiro.farm.farmerRecs","shiro.farm.deliv","shiro.farm.farmers.bak","shiro.farm.clients","shiro.farm.payrng","shiro.farm.workitems","shiro.farm.workitems.bak","shiro.farm.wcal","shiro.farm.wcal.bak","shiro.farm.wcalend","shiro.farm.wcalend.bak","shiro.farm.workledger","shiro.farm.aloeledger","shiro.farm.aloeledger.nama","shiro.farm.aloeledger.bak","shiro.farm.aloeledger.nama.bak","shiro.farm.workledger.bak","shiro.farm.wpayunit","shiro.farm.wpaid","shiro.farm.wpaydate"];
+               "shiro.farm.farmerRecs","shiro.farm.deliv","shiro.farm.farmers.bak","shiro.farm.clients","shiro.farm.payrng","shiro.farm.workitems","shiro.farm.workitems.bak","shiro.farm.wcal","shiro.farm.wcal.bak","shiro.farm.wcalend","shiro.farm.wcalend.bak","shiro.farm.workledger","shiro.farm.aloeledger","shiro.farm.aloeledger.nama","shiro.farm.aloeledger.bak","shiro.farm.aloeledger.nama.bak","shiro.farm.workledger.bak","shiro.farm.wpayunit","shiro.farm.wpaid","shiro.farm.wpaydate","shiro.farm.ec","shiro.farm.ec.bak"];
   function isNotEmpty(v){
     if(v===null||v===undefined||v==="")return false;
     if(v instanceof Array)return v.length>0;
@@ -1571,7 +1571,7 @@ body{
         farmerDel:(window.__farmDelRef?window.__farmDelRef():{}),
         payunit:(window.__payUnitRef?window.__payUnitRef():{}),
         paylast:String(window.__payLastRef?window.__payLastRef():""),
-        xl:(function(){var x=(window.__xlSnap?window.__xlSnap():{});try{var e2=(window.__ecSnap?window.__ecSnap():null);if(e2)x["shiro.farm.ecch"]=e2;}catch(eX){}return x;})(),wcal:(function(){try{return JSON.parse(JSON.stringify(window.__wcalRef?window.__wcalRef():{}));}catch(e9){return{};}})(),wcalend:(function(){try{return JSON.parse(JSON.stringify(window.__wcalEndRef?window.__wcalEndRef():{}));}catch(e9){return{};}})(),workledger:(function(){try{return JSON.parse(JSON.stringify(window.__wlRef?window.__wlRef():[]));}catch(e9){return[];}})(),wdel:(function(){try{return JSON.parse(JSON.stringify(window.__wDelRef?window.__wDelRef():{}));}catch(e9){return{};}})()}),
+        xl:(window.__xlSnap?window.__xlSnap():{}),wcal:(function(){try{return JSON.parse(JSON.stringify(window.__wcalRef?window.__wcalRef():{}));}catch(e9){return{};}})(),wcalend:(function(){try{return JSON.parse(JSON.stringify(window.__wcalEndRef?window.__wcalEndRef():{}));}catch(e9){return{};}})(),workledger:(function(){try{return JSON.parse(JSON.stringify(window.__wlRef?window.__wlRef():[]));}catch(e9){return[];}})(),wdel:(function(){try{return JSON.parse(JSON.stringify(window.__wDelRef?window.__wDelRef():{}));}catch(e9){return{};}})()}),
           headers:{"Content-Type":"text/plain;charset=utf-8"}});}).then(function(r){return r.text();}).then(function(){
             for(var i=0;i<dk.length;i++)delete dirty[dk[i]];
             syncEver=true;
@@ -1667,7 +1667,6 @@ body{
     /* ---- 収穫管理データの共有（農家リスト・記録・収穫カレンダー） ---- */
     if(window.__hMerge)ch=window.__hMerge(remote,syncEver)||ch;
     if(window.__xlMerge)ch=window.__xlMerge(remote)||ch;
-    if(window.__ecMerge)ch=window.__ecMerge(remote)||ch;   /* v6.09: 通販は行単位マージ（収穫管理と同じ方式） */
     (function(){   /* v4.81: カレンダー3種(申し込み/終了/名簿)を取り込む。削除済み(墓石)の項目は復活させない */
     try{
       var rd9=remote&&remote.wdel;
@@ -6793,7 +6792,8 @@ function buildLedger(root){
     var KEYS=["shiro.farm.dest","shiro.farm.destlast","shiro.farm.destmst","shiro.farm.product","shiro.farm.material","shiro.farm.material.bak","shiro.farm.material.schema","shiro.farm.material.inlog","shiro.farm.material.inlog.bak","shiro.farm.material.reorder","shiro.farm.material.reorderItem","shiro.farm.products","shiro.farm.pcal","shiro.farm.pcal.bak","shiro.farm.contract",
               "shiro.farm.payinfo","shiro.farm.payunit","shiro.farm.payunit.last","shiro.farm.payunit.nama","shiro.farm.paydest",
               "shiro.farm.yld","shiro.farm.yldrng","shiro.farm.farmers","shiro.farm.farmerRecs",
-              "shiro.farm.farmerdel","shiro.farm.deliv","shiro.farm.clients","shiro.farm.payrng","shiro.farm.workitems","shiro.farm.wcal","shiro.farm.wcalend","shiro.farm.workledger","shiro.farm.wpaydate","shiro.farm.aloeledger","shiro.farm.aloeledger.nama","shiro.farm.aloeledger.bak","shiro.farm.aloeledger.nama.bak","shiro.farm.paywipe"];
+              "shiro.farm.farmerdel","shiro.farm.deliv","shiro.farm.clients","shiro.farm.payrng","shiro.farm.workitems","shiro.farm.wcal","shiro.farm.wcalend","shiro.farm.workledger","shiro.farm.wpaydate","shiro.farm.aloeledger","shiro.farm.aloeledger.nama","shiro.farm.aloeledger.bak","shiro.farm.aloeledger.nama.bak","shiro.farm.paywipe",
+              "shiro.farm.ec","shiro.farm.ec.bak"];   /* v6.11: 通販も aloeledger と全く同じ xl 全ストア共有へ */
     var LAST="shiro.sync.last",TS="shiro.sync.ts";
     function rd(k){try{var s=localStorage.getItem(k);return s===null?undefined:JSON.parse(s);}catch(e){return undefined;}}
     function wr(k,v){try{if(v===undefined||v===null)localStorage.removeItem(k);else localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
@@ -6978,87 +6978,12 @@ if((function(){try{return localStorage.getItem("shiro.farm.name")===ADMIN_NAME;}
   var DB = norm(rd(KEY));
   if (!DB.rows.length) { var b0 = norm(rd(KEYB)); if (b0.rows.length) DB = b0; }
   var saveTimer = null, savedAt = null;
-  /* ==== v6.09: 行単位の端末間同期（アロエ収穫管理と同じ方式） ====
-     - 注文1件ずつを id で突き合わせ、新しい時刻の内容を採用（和集合）
-     - 削除は「削除記録（墓石）」で伝わり、他端末の行も消える
-     - 手元が新しい行は送り返すので、同時入力でも行が消え合わない */
-  var TSKEY="shiro.farm.ec.ts",DELKEY="shiro.farm.ec.del";
-  function rdJ(k){try{return JSON.parse(localStorage.getItem(k)||"{}")||{};}catch(e){return {};}}
-  function wrJ(k,o){try{localStorage.setItem(k,JSON.stringify(o));}catch(e){}}
-  var ecTs=rdJ(TSKEY),ecDel=rdJ(DELKEY),rowSig={};
-  (function(){   /* v6.10: 起動時に既存行のシグネチャだけ登録（時刻は付けない＝古い行が「新しいため込」をしない） */
-    for(var i=0;i<DB.rows.length;i++){
-      var r0=DB.rows[i];if(!r0||!r0.id)continue;
-      try{rowSig[r0.id]=JSON.stringify(r0);}catch(e){}
-    }
-  })();
-  function stampChanges(){   /* 保存のたびに「変わった行・消えた行」だけに時刻を付ける（xl方式と同じ） */
-    var now=Date.now(),ch=false,seen={};
-    for(var j=0;j<DB.rows.length;j++){
-      var rj=DB.rows[j];if(!rj||!rj.id)continue;
-      seen[rj.id]=1;
-      var sg=null;try{sg=JSON.stringify(rj);}catch(e){continue;}
-      if(rowSig[rj.id]!==sg){rowSig[rj.id]=sg;ecTs[rj.id]=now;ch=true;}
-    }
-    for(var u0 in rowSig){
-      if(seen[u0])continue;
-      delete rowSig[u0];
-      if(!(ecDel[u0]>0)){ecDel[u0]=now;ch=true;}
-    }
-    if(ch){wrJ(TSKEY,ecTs);wrJ(DELKEY,ecDel);}
-  }
+  var saveTimer = null, savedAt = null;
   function saveNow() {
     try { localStorage.setItem(KEY, JSON.stringify(DB)); localStorage.setItem(KEYB, JSON.stringify(DB)); } catch (e) { }
-    stampChanges();
     savedAt = new Date(); paintSave();
-    if (window.__syncPushNow) window.__syncPushNow();   /* v6.08: 保存後すぐ他端末へ送信 */
+    if (window.__syncPushNow) window.__syncPushNow();   /* 保存後すぐ他端末へ送信 */
   }
-  window.__ecSnap=function(){return {rows:DB.rows,ts:ecTs,del:ecDel};};
-  window.__ecMerge=function(remote){   /* 受信側：行単位でマージする */
-    var r=(remote&&remote.xl&&remote.xl["shiro.farm.ecch"])?remote.xl["shiro.farm.ecch"]:(remote&&remote.ec);   /* v6.10: GASが透過する xl 経路で受け取る */
-    if(!r||typeof r!=="object"||!(r.rows instanceof Array))return false;
-    if(!r||typeof r!=="object"||!(r.rows instanceof Array))return false;
-    var ch=false,needPush=false,now=Date.now();
-    var rdel=(r.del&&typeof r.del==="object")?r.del:{};
-    for(var dId in rdel){
-      var rdt=+rdel[dId]||0;
-      if(!(ecDel[dId]>=rdt&&ecDel[dId]>0)){ecDel[dId]=rdt;ch=true;}
-      if(rdt>(ecTs[dId]||0)){
-        var before=DB.rows.length;
-        DB.rows=DB.rows.filter(function(x){return !(x&&x.id===dId);});
-        if(DB.rows.length!==before){delete rowSig[dId];ch=true;}
-        ecTs[dId]=rdt;
-      }
-    }
-    var rts=(r.ts&&typeof r.ts==="object")?r.ts:{};
-    for(var j=0;j<r.rows.length;j++){
-      var rr=r.rows[j];
-      if(!rr||!rr.id)continue;
-      var rt2=+rts[rr.id]||0;
-      if(ecDel[rr.id]>0&&ecDel[rr.id]>=rt2)continue;   /* 手元の削除の方が新しい → 復活させない */
-      if(ecDel[rr.id]>0&&rt2>ecDel[rr.id]){delete ecDel[rr.id];}   /* 行の更新が削除より新しい → 復活 */
-      var li=-1;
-      for(var q=0;q<DB.rows.length;q++){if(DB.rows[q]&&DB.rows[q].id===rr.id){li=q;break;}}
-      if(li<0){
-        DB.rows.push(rr);
-        try{rowSig[rr.id]=JSON.stringify(rr);}catch(e3){rowSig[rr.id]="";}
-        ecTs[rr.id]=rt2||now;ch=true;
-      }else{
-        var lt2=ecTs[rr.id]||0,rsg=null;
-        try{rsg=JSON.stringify(rr);}catch(e4){continue;}
-        if(rt2>lt2){DB.rows[li]=rr;rowSig[rr.id]=rsg;ecTs[rr.id]=rt2;ch=true;}
-        else if(rt2<lt2&&rowSig[rr.id]!==rsg){needPush=true;}   /* 手元が新しい：送り返す */
-      }
-    }
-    if(ch){
-      try{localStorage.setItem(KEY,JSON.stringify(DB));localStorage.setItem(KEYB,JSON.stringify(DB));}catch(e2){}
-      wrJ(TSKEY,ecTs);wrJ(DELKEY,ecDel);
-      window.__xlDirty=true;   /* 入力していない時に画面へ自動反映（再読込） */
-    }
-    if(needPush&&!window.__merging&&window.__syncPushRef)window.__syncPushRef();
-    return ch;
-  };
-  function saveSoon() { if (saveTimer) clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 600); }
   function paintSave() {
     var el = R.getElementById("save-status");
     if (!el) return;
@@ -7671,7 +7596,7 @@ if((function(){try{return localStorage.getItem("shiro.farm.name")===ADMIN_NAME;}
 </script>
 <script>
 /* =========================================================================
-   通販データ管理 v1.03  (農園アプリ v6.10)
+   通販データ管理 v1.03  (農園アプリ v6.11)
    月間売上集計 v1.03（アロエ農園・日ごとの数量入力）を Shadow DOM で埋め込み。
    保存先: ワークスペースDB (sales / products)
    ========================================================================= */

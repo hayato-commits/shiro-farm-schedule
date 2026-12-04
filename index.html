@@ -120,7 +120,7 @@ try{localStorage.setItem('shiro.farm.sync','https://script.google.com/macros/s/A
   }catch(e){}
 })();</script>
 <!-- しろう農園スケジュール管理アプリ v4.55 (2026-11-08 誤流入したテストデータ（山田農園・平良農園とその名簿・旧入力表・支払い済み等の行）を起動時に自動一掃) -->
-<meta name="application-version" content="6.05" />
+<meta name="application-version" content="6.09" />
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
 <meta name="theme-color" content="#D8E8CC" />
@@ -1571,7 +1571,7 @@ body{
         farmerDel:(window.__farmDelRef?window.__farmDelRef():{}),
         payunit:(window.__payUnitRef?window.__payUnitRef():{}),
         paylast:String(window.__payLastRef?window.__payLastRef():""),
-        xl:(window.__xlSnap?window.__xlSnap():{}),wcal:(function(){try{return JSON.parse(JSON.stringify(window.__wcalRef?window.__wcalRef():{}));}catch(e9){return{};}})(),wcalend:(function(){try{return JSON.parse(JSON.stringify(window.__wcalEndRef?window.__wcalEndRef():{}));}catch(e9){return{};}})(),workledger:(function(){try{return JSON.parse(JSON.stringify(window.__wlRef?window.__wlRef():[]));}catch(e9){return[];}})(),wdel:(function(){try{return JSON.parse(JSON.stringify(window.__wDelRef?window.__wDelRef():{}));}catch(e9){return{};}})()}),
+        xl:(window.__xlSnap?window.__xlSnap():{}),wcal:(function(){try{return JSON.parse(JSON.stringify(window.__wcalRef?window.__wcalRef():{}));}catch(e9){return{};}})(),wcalend:(function(){try{return JSON.parse(JSON.stringify(window.__wcalEndRef?window.__wcalEndRef():{}));}catch(e9){return{};}})(),workledger:(function(){try{return JSON.parse(JSON.stringify(window.__wlRef?window.__wlRef():[]));}catch(e9){return[];}})(),wdel:(function(){try{return JSON.parse(JSON.stringify(window.__wDelRef?window.__wDelRef():{}));}catch(e9){return{};}})(),ec:(window.__ecSnap?window.__ecSnap():null)}),
           headers:{"Content-Type":"text/plain;charset=utf-8"}});}).then(function(r){return r.text();}).then(function(){
             for(var i=0;i<dk.length;i++)delete dirty[dk[i]];
             syncEver=true;
@@ -1667,6 +1667,7 @@ body{
     /* ---- 収穫管理データの共有（農家リスト・記録・収穫カレンダー） ---- */
     if(window.__hMerge)ch=window.__hMerge(remote,syncEver)||ch;
     if(window.__xlMerge)ch=window.__xlMerge(remote)||ch;
+    if(window.__ecMerge)ch=window.__ecMerge(remote)||ch;   /* v6.09: 通販は行単位マージ（収穫管理と同じ方式） */
     (function(){   /* v4.81: カレンダー3種(申し込み/終了/名簿)を取り込む。削除済み(墓石)の項目は復活させない */
     try{
       var rd9=remote&&remote.wdel;
@@ -6579,6 +6580,46 @@ function buildLedger(root){
       aloeLedger=(aloeBook==="nama")?aloeLedgerNama:aloeLedgerKako;
     }
     refreshAloeBooks();
+    function periodDay(){   /* v6.06: 表示期間で指定された月を優先した日付（発注日・納品日の初期値） */
+      var fEl3=wrap.querySelector("#awl-from"),tEl3=wrap.querySelector("#awl-to");
+      var f3=fEl3?String(fEl3.value||""):"",t3=tEl3?String(tEl3.value||""):"";
+      var n3=new Date(),td3=n3.getFullYear()+"-"+("0"+(n3.getMonth()+1)).slice(-2)+"-"+("0"+n3.getDate()).slice(-2);
+      if(f3&&t3&&td3>=f3&&td3<=t3)return td3;
+      var mm3=/^(\d{4})-(\d{2})/.exec(f3);
+      if(mm3)return mm3[1]+"-"+mm3[2]+"-01";
+      var mm4=/^(\d{4})-(\d{2})/.exec(t3);
+      if(mm4)return mm4[1]+"-"+mm4[2]+"-01";
+      return td3;
+    }
+    function applyPeriodDay(force){   /* 発注日・納品日の初期値を表示期間の月へ合わせる（手入力済みの値は残す） */
+      var d=periodDay(),apEl=wrap.querySelector("#awl-ap"),enEl=wrap.querySelector("#awl-en");
+      if(apEl&&(force||!apEl.value||apEl.getAttribute("data-auto")==="1")){apEl.value=d;apEl.setAttribute("data-auto","1");}
+      if(enEl&&(force||!enEl.value||enEl.getAttribute("data-auto")==="1")){enEl.value=d;enEl.setAttribute("data-auto","1");}
+    }
+    function periodMonthFirst(){   /* v6.07: 表示期間で指定された月の1日（カレンダーの起動月に使う） */
+      var fEl4=wrap.querySelector("#awl-from"),tEl4=wrap.querySelector("#awl-to");
+      var f4=fEl4?String(fEl4.value||""):"",t4=tEl4?String(tEl4.value||""):"";
+      var mm5=/^(\d{4})-(\d{2})/.exec(f4);if(mm5)return mm5[1]+"-"+mm5[2]+"-01";
+      var mm6=/^(\d{4})-(\d{2})/.exec(t4);if(mm6)return mm6[1]+"-"+mm6[2]+"-01";
+      var n4=new Date();return n4.getFullYear()+"-"+("0"+(n4.getMonth()+1)).slice(-2)+"-01";
+    }
+    function primeDate(el){   /* 空の日付欄をタップしたとき、カレンダーがその月で開くよう値を一時的に入れる */
+      if(!el||el.tagName!=="INPUT"||el.type!=="date")return;
+      if(el.getAttribute("data-prime")==="1"){var pm=periodMonthFirst();if(el.value!==pm)el.value=pm;return;}
+      if(!el.value){el.setAttribute("data-prev",el.value||"");el.setAttribute("data-prime","1");el.value=periodMonthFirst();}
+    }
+    function unprimeDate(el){   /* 日付を選ばずに閉じたときは元の空欄へ戻す（データは書き換えない） */
+      if(!el||el.getAttribute("data-prime")!=="1")return;
+      el.value=el.getAttribute("data-prev")||"";el.removeAttribute("data-prime");
+    }
+    (function(){   /* v6.07: 発注日・納品日（新規行・既存行とも）のカレンダーを表示期間の月で開く */
+      function onOpen(ev){var el=ev.target;if(el&&el.tagName==="INPUT"&&el.type==="date")primeDate(el);}
+      wrap.addEventListener("pointerdown",onOpen,true);
+      wrap.addEventListener("touchstart",onOpen,true);
+      wrap.addEventListener("focusin",onOpen,true);
+      wrap.addEventListener("blur",function(ev){var el=ev.target;if(el&&el.tagName==="INPUT"&&el.type==="date")unprimeDate(el);},true);
+      wrap.addEventListener("change",function(ev){var el=ev.target;if(el&&el.tagName==="INPUT"&&el.type==="date"&&el.getAttribute("data-prime")==="1")el.removeAttribute("data-prime");},true);
+    })();
     function render(){   /* 表示期間内の行を発注日が若い順に表示（同日は追加順・日付未入力は最後）。フッターに数量合計 */
       var fEl=wrap.querySelector("#awl-from"),tEl=wrap.querySelector("#awl-to"),f=fEl?fEl.value:"",tv=tEl?tEl.value:"";
       var h="",idx=[],vis=[],skg=0,sav=0;
@@ -6632,7 +6673,8 @@ function buildLedger(root){
     });
     wrap.addEventListener("change",function(ev){   /* 表示期間の変更で再描画。データ行の発注日・納品日・納品数量は後から編集（発注日は並べ替えて再描画、納品関係は即保存・フォーカス維持） */
       var t=ev.target;
-      if(t&&(t.id==="awl-from"||t.id==="awl-to")){render();return;}
+      if(t&&(t.id==="awl-from"||t.id==="awl-to")){applyPeriodDay(false);render();return;}
+      if(t.id==="awl-ap"||t.id==="awl-en"){t.setAttribute("data-auto","0");}   /* 手入力した日付は保持 */
       if(!t||!t.getAttribute)return;
       var i=+t.getAttribute("data-i");
       if(isNaN(i)||!aloeLedger[i])return;
@@ -6674,12 +6716,12 @@ function buildLedger(root){
       wrap.querySelector("#awl-area").value="";
       wrap.querySelector("#awl-en").value="";
     });
-    wrap.querySelector("#awl-ap").value=(function(){var n=new Date();return n.getFullYear()+"-"+("0"+(n.getMonth()+1)).slice(-2)+"-"+("0"+n.getDate()).slice(-2);})();   /* 初期値=本日 */
+    applyPeriodDay(true);   /* v6.06: 初期値=表示期間（指定された月）の日付 */
     window.__aloeSetBook=function(bk){   /* 「加工用」「生葉用」の名簿を切り替える（v4.50） */
       if(aloeBook===bk)return;
       aloeBook=bk;refreshAloeBooks();
-      wrap.querySelector("#awl-name").value="";wrap.querySelector("#awl-kg").value="";wrap.querySelector("#awl-area").value="";wrap.querySelector("#awl-en").value="";
-      wrap.querySelector("#awl-ap").value=(function(){var n2=new Date();return n2.getFullYear()+"-"+("0"+(n2.getMonth()+1)).slice(-2)+"-"+("0"+n2.getDate()).slice(-2);})();
+      wrap.querySelector("#awl-name").value="";wrap.querySelector("#awl-kg").value="";wrap.querySelector("#awl-area").value="";
+      applyPeriodDay(true);   /* v6.06: 連続入力でも表示期間の月の日付を初期表示 */
       render();
     };
   }
@@ -6936,10 +6978,89 @@ if((function(){try{return localStorage.getItem("shiro.farm.name")===ADMIN_NAME;}
   var DB = norm(rd(KEY));
   if (!DB.rows.length) { var b0 = norm(rd(KEYB)); if (b0.rows.length) DB = b0; }
   var saveTimer = null, savedAt = null;
+  /* ==== v6.09: 行単位の端末間同期（アロエ収穫管理と同じ方式） ====
+     - 注文1件ずつを id で突き合わせ、新しい時刻の内容を採用（和集合）
+     - 削除は「削除記録（墓石）」で伝わり、他端末の行も消える
+     - 手元が新しい行は送り返すので、同時入力でも行が消え合わない */
+  var TSKEY="shiro.farm.ec.ts",DELKEY="shiro.farm.ec.del";
+  function rdJ(k){try{return JSON.parse(localStorage.getItem(k)||"{}")||{};}catch(e){return {};}}
+  function wrJ(k,o){try{localStorage.setItem(k,JSON.stringify(o));}catch(e){}}
+  var ecTs=rdJ(TSKEY),ecDel=rdJ(DELKEY),rowSig={},sigInit=false;
+  function stampChanges(){   /* 保存のたびに「変わった行・消えた行」に時刻を付ける */
+    var now=Date.now();
+    if(!sigInit){   /* 起動直後：既存行を「手基準（最新）」として登録。未送信だった編集を守る */
+      for(var i=0;i<DB.rows.length;i++){
+        var r0=DB.rows[i];if(!r0||!r0.id)continue;
+        try{rowSig[r0.id]=JSON.stringify(r0);}catch(e){continue;}
+        if(!(ecTs[r0.id]>0))ecTs[r0.id]=now;
+      }
+      sigInit=true;wrJ(TSKEY,ecTs);return;
+    }
+    var seen={};
+    for(var j=0;j<DB.rows.length;j++){
+      var rj=DB.rows[j];if(!rj||!rj.id)continue;
+      seen[rj.id]=1;
+      var sg=null;try{sg=JSON.stringify(rj);}catch(e){continue;}
+      if(rowSig[rj.id]!==sg){rowSig[rj.id]=sg;ecTs[rj.id]=now;}
+    }
+    var delCh=false;
+    for(var u0 in rowSig){
+      if(seen[u0])continue;
+      delete rowSig[u0];
+      if(!(ecDel[u0]>0)){ecDel[u0]=now;delCh=true;}
+    }
+    wrJ(TSKEY,ecTs);if(delCh)wrJ(DELKEY,ecDel);
+  }
   function saveNow() {
     try { localStorage.setItem(KEY, JSON.stringify(DB)); localStorage.setItem(KEYB, JSON.stringify(DB)); } catch (e) { }
+    stampChanges();
     savedAt = new Date(); paintSave();
+    if (window.__syncPushNow) window.__syncPushNow();   /* v6.08: 保存後すぐ他端末へ送信 */
   }
+  window.__ecSnap=function(){return {rows:DB.rows,ts:ecTs,del:ecDel};};
+  window.__ecMerge=function(remote){   /* 受信側：行単位でマージする */
+    var r=remote&&remote.ec;
+    if(!r||typeof r!=="object"||!(r.rows instanceof Array))return false;
+    var ch=false,needPush=false,now=Date.now();
+    var rdel=(r.del&&typeof r.del==="object")?r.del:{};
+    for(var dId in rdel){
+      var rdt=+rdel[dId]||0;
+      if(!(ecDel[dId]>=rdt&&ecDel[dId]>0)){ecDel[dId]=rdt;ch=true;}
+      if(rdt>(ecTs[dId]||0)){
+        var before=DB.rows.length;
+        DB.rows=DB.rows.filter(function(x){return !(x&&x.id===dId);});
+        if(DB.rows.length!==before){delete rowSig[dId];ch=true;}
+        ecTs[dId]=rdt;
+      }
+    }
+    var rts=(r.ts&&typeof r.ts==="object")?r.ts:{};
+    for(var j=0;j<r.rows.length;j++){
+      var rr=r.rows[j];
+      if(!rr||!rr.id)continue;
+      var rt2=+rts[rr.id]||0;
+      if(ecDel[rr.id]>0&&ecDel[rr.id]>=rt2)continue;   /* 手元の削除の方が新しい → 復活させない */
+      if(ecDel[rr.id]>0&&rt2>ecDel[rr.id]){delete ecDel[rr.id];}   /* 行の更新が削除より新しい → 復活 */
+      var li=-1;
+      for(var q=0;q<DB.rows.length;q++){if(DB.rows[q]&&DB.rows[q].id===rr.id){li=q;break;}}
+      if(li<0){
+        DB.rows.push(rr);
+        try{rowSig[rr.id]=JSON.stringify(rr);}catch(e3){rowSig[rr.id]="";}
+        ecTs[rr.id]=rt2||now;ch=true;
+      }else{
+        var lt2=ecTs[rr.id]||0,rsg=null;
+        try{rsg=JSON.stringify(rr);}catch(e4){continue;}
+        if(rt2>lt2){DB.rows[li]=rr;rowSig[rr.id]=rsg;ecTs[rr.id]=rt2;ch=true;}
+        else if(rt2<lt2&&rowSig[rr.id]!==rsg){needPush=true;}   /* 手元が新しい：送り返す */
+      }
+    }
+    if(ch){
+      try{localStorage.setItem(KEY,JSON.stringify(DB));localStorage.setItem(KEYB,JSON.stringify(DB));}catch(e2){}
+      wrJ(TSKEY,ecTs);wrJ(DELKEY,ecDel);
+      window.__xlDirty=true;   /* 入力していない時に画面へ自動反映（再読込） */
+    }
+    if(needPush&&!window.__merging&&window.__syncPushRef)window.__syncPushRef();
+    return ch;
+  };
   function saveSoon() { if (saveTimer) clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 600); }
   function paintSave() {
     var el = R.getElementById("save-status");
@@ -7553,7 +7674,7 @@ if((function(){try{return localStorage.getItem("shiro.farm.name")===ADMIN_NAME;}
 </script>
 <script>
 /* =========================================================================
-   通販データ管理 v1.03  (農園アプリ v6.05)
+   通販データ管理 v1.03  (農園アプリ v6.09)
    月間売上集計 v1.03（アロエ農園・日ごとの数量入力）を Shadow DOM で埋め込み。
    保存先: ワークスペースDB (sales / products)
    ========================================================================= */

@@ -120,7 +120,7 @@ try{localStorage.setItem('shiro.farm.sync','https://script.google.com/macros/s/A
   }catch(e){}
 })();</script>
 <!-- しろう農園スケジュール管理アプリ v4.55 (2026-11-08 誤流入したテストデータ（山田農園・平良農園とその名簿・旧入力表・支払い済み等の行）を起動時に自動一掃) -->
-<meta name="application-version" content="6.19" />
+<meta name="application-version" content="6.20" />
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
 <meta name="theme-color" content="#D8E8CC" />
@@ -5443,17 +5443,27 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       var dm=(window.__destMapFresh?window.__destMapFresh():{});
       var names=(window.__farmersRef?window.__farmersRef():[]).slice();
       names=window.__farmerOrderSort(names);   /* v6.16: 農家リストと同じ順 */
-      var map={},dcell={},seen={},dayList=[],used={};
+      var map={},mapK={},mapN={},dcell={},seen={},dayList=[],used={};
+      var unitN=(typeof payUnitNamaFor==="function")?payUnitNamaFor(y,m):0;   /* v6.20: 生葉用単価 */
       names.forEach(function(nm){
-        map[nm]={};dcell[nm]={};
-        var rows=[];
-        try{ rows=(typeof aloeBookRows==="function")?aloeBookRows(nm,y,m,"kako"):[]; }catch(e){rows=[];}
-        rows.forEach(function(r){
+        map[nm]={};mapK[nm]={};mapN[nm]={};dcell[nm]={};
+        var rowsK=[],rowsN=[];
+        try{ if(typeof aloeBookRows==="function"){rowsK=aloeBookRows(nm,y,m,"kako");rowsN=aloeBookRows(nm,y,m,"nama");} }catch(e){rowsK=[];rowsN=[];}
+        /* v6.20: 「加工用」と「生葉用」の両名簿を合算して表示（内訳も保持） */
+        rowsK.forEach(function(r){
           var k=+r.d;if(!(k>0))return;
-          map[nm][k]=(map[nm][k]||0)+(+r.kg||0);
+          var q=+r.kg||0;
+          map[nm][k]=(map[nm][k]||0)+q;mapK[nm][k]=(mapK[nm][k]||0)+q;
           if(!seen[k]){seen[k]=1;dayList.push(k);}
           var ds=destOf(dm,nm,y,m,k);
           if(ds)dcell[nm][k]=ds;
+        });
+        rowsN.forEach(function(r){
+          var k=+r.d;if(!(k>0))return;
+          var q=+r.kg||0;
+          map[nm][k]=(map[nm][k]||0)+q;mapN[nm][k]=(mapN[nm][k]||0)+q;
+          if(!seen[k]){seen[k]=1;dayList.push(k);}
+          if(!dcell[nm][k])dcell[nm][k]=(r.dest||"しろう農園");   /* 生葉用の納入先はしろう農園固定 */
         });
       });
       destMst().forEach(function(n){used[n]=1;});
@@ -5461,13 +5471,19 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       dayList.sort(function(a,b){return a-b;});
       var destList=Object.keys(used).sort(function(a,b){return String(a).localeCompare(String(b),"ja");});
       var cidx={};destList.forEach(function(n,ix){cidx[n]=ix%PAL.length;});
-      var kgByF={},dayTotal={},grandKg=0;
+      var kgByF={},kgKByF={},kgNByF={},yenByF={},dayTotal={},grandKg=0,grandYen=0;
       names.forEach(function(nm){
-        var s=0;Object.keys(map[nm]).forEach(function(k){s+=map[nm][k];});
-        kgByF[nm]=s;grandKg+=s;
+        var s=0,sk=0,sn=0;
+        Object.keys(map[nm]).forEach(function(k){s+=map[nm][k];});
+        Object.keys(mapK[nm]).forEach(function(k){sk+=mapK[nm][k];});
+        Object.keys(mapN[nm]).forEach(function(k){sn+=mapN[nm][k];});
+        kgByF[nm]=s;kgKByF[nm]=sk;kgNByF[nm]=sn;
+        yenByF[nm]=sk*unit+sn*unitN;   /* v6.20: 加工用と生葉用で単価が違う */
+        grandKg+=s;grandYen+=yenByF[nm];
       });
       dayList.forEach(function(k){var t=0;names.forEach(function(nm){t+=(map[nm][k]||0);});dayTotal[k]=t;});
-      return {y:y,m:m,unit:unit,names:names,map:map,dcell:dcell,dayList:dayList,dayTotal:dayTotal,kgByF:kgByF,grandKg:grandKg,grandYen:grandKg*unit,destList:destList,cidx:cidx};
+      return {y:y,m:m,unit:unit,unitN:unitN,names:names,map:map,mapK:mapK,mapN:mapN,dcell:dcell,dayList:dayList,dayTotal:dayTotal,
+              kgByF:kgByF,kgKByF:kgKByF,kgNByF:kgNByF,yenByF:yenByF,grandKg:grandKg,grandYen:grandYen,destList:destList,cidx:cidx};
     }
     function viewMode(){
       if(mode==="list")return "list";
@@ -5500,10 +5516,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
             var p=PAL[d.cidx[ds]||0];
             st+=";background:"+p.bg+";color:"+p.fg+";font-weight:800";
           }
-          h+='<td style="'+st+'">'+(v>0?numKg(v):"")+'</td>';
+          var nv=(d.mapN[nm]&&d.mapN[nm][k])||0;
+          h+='<td style="'+st+'">'+(v>0?numKg(v):"")+(nv>0?'<span style="font-size:9px;color:#8a5a1e;font-weight:800;margin-left:1px">生</span>':'')+'</td>';
         });
-        h+='<td style="border:1px solid #e2e8dc;padding:6px 4px;text-align:right;font-weight:800;background:#f6faf2;white-space:nowrap;font-size:11px">'+fmtKg(kg)+'</td>';
-        h+='<td style="border:1px solid #e2e8dc;padding:6px 4px;text-align:right;font-weight:800;background:#f6faf2;white-space:nowrap;font-size:11px">'+Math.round(kg*d.unit).toLocaleString("ja-JP")+'</td>';
+        var kn=d.kgNByF[nm]||0,kk=d.kgKByF[nm]||0;
+        var sub=(kn>0)?('<div style="font-size:9px;font-weight:600;color:#7a6a3a;white-space:nowrap">生葉 '+numKg(kn)+'</div>'):'';
+        h+='<td style="border:1px solid #e2e8dc;padding:6px 4px;text-align:right;font-weight:800;background:#f6faf2;white-space:nowrap;font-size:11px">'+fmtKg(kg)+sub+'</td>';
+        h+='<td style="border:1px solid #e2e8dc;padding:6px 4px;text-align:right;font-weight:800;background:#f6faf2;white-space:nowrap;font-size:11px">'+Math.round(d.yenByF[nm]||0).toLocaleString("ja-JP")+'</td>';
         h+='</tr>';
       });
       h+='<tr>';
@@ -5514,7 +5533,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       h+='<td style="border:1px solid #e2e8dc;background:#e6efdd;padding:7px 4px;text-align:right;font-weight:900;white-space:nowrap;font-size:11px">'+fmtKg(d.grandKg)+'</td>';
       h+='<td style="border:1px solid #e2e8dc;background:#e6efdd;padding:7px 4px;text-align:right;font-weight:900;white-space:nowrap;font-size:11px">'+Math.round(d.grandYen).toLocaleString("ja-JP")+'</td>';
       h+='</tr></tbody></table>';
-      if(!showGrid)h+='<div style="padding:10px 12px;font-size:11.5px;color:#6d7c66;border-top:1px solid #e2e8dc">この月の納品記録はありません（「発注・納品管理」の名簿「加工用」の納品日・納品数量を集計します）</div>';
+      if(!showGrid)h+='<div style="padding:10px 12px;font-size:11.5px;color:#6d7c66;border-top:1px solid #e2e8dc">この月の納品記録はありません（「発注・納品管理」の名簿「加工用」「生葉用」の納品日・納品数量を集計します）</div>';
       return h;
     }
     function buildList(d){
@@ -5526,7 +5545,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
         h+='<div style="border-bottom:1px solid #eef1e9;padding:8px 10px">';
         h+='<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap">';
         h+='<span style="font-weight:800;font-size:13.5px;color:#22392b">'+esc2(nm)+'</span>';
-        h+='<span style="font-size:11.5px;color:#4e6355;font-weight:700">合計 '+fmtKg(kg)+' ／ '+fmtYen(kg*d.unit)+'</span>';
+        var kn2=d.kgNByF[nm]||0,kk2=d.kgKByF[nm]||0;
+        h+='<span style="font-size:11.5px;color:#4e6355;font-weight:700">合計 '+fmtKg(kg)+' ／ '+fmtYen(d.yenByF[nm]||0)
+          +((kn2>0)?('<span style="font-size:10.5px;color:#7a6a3a;font-weight:700">（加工 '+numKg(kk2)+'＋生葉 '+numKg(kn2)+'）</span>'):'')+'</span>';
         h+='</div>';
         var days=Object.keys(d.map[nm]||{}).map(Number).sort(function(a,b){return a-b;});
         if(!days.length){
@@ -5540,7 +5561,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
             h+='<td style="padding:3px 4px;color:#5b6b5b;white-space:nowrap;width:64px">'+mm+'/'+k+'</td>';
             h+='<td style="padding:3px 4px">'+(ds?'<span style="display:inline-block;font-size:10.5px;font-weight:800;padding:2px 8px;border-radius:999px;background:'+p.bg+';color:'+p.fg+';border:1px solid '+p.bd+'">'+esc2(ds)+'</span>':'<span style="font-size:10.5px;color:#b0bcb0">納入先—</span>')+'</td>';
             h+='<td style="padding:3px 4px;text-align:right;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums">'+fmtKg(v)+'</td>';
-            h+='<td style="padding:3px 4px;text-align:right;color:#4e6355;white-space:nowrap">'+fmtYen(v*d.unit)+'</td>';
+            var vk=(d.mapK[nm]&&d.mapK[nm][k])||0,vn=(d.mapN[nm]&&d.mapN[nm][k])||0;
+            h+='<td style="padding:3px 4px;text-align:right;color:#4e6355;white-space:nowrap">'+fmtYen(vk*d.unit+vn*d.unitN)
+              +((vn>0)?('<span style="display:block;font-size:9.5px;color:#8a5a1e">生葉 '+numKg(vn)+'</span>'):'')+'</td>';
             h+='</tr>';
           });
           h+='</table>';
@@ -5573,7 +5596,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       paint();
       var d=collect();
       lbl.textContent=d.y+'年 '+(d.m+1)+'月';
-      unitLbl.textContent='加工用単価：'+d.unit.toLocaleString("ja-JP")+'円 / kg（全農家共通）';
+      unitLbl.textContent='加工用単価：'+d.unit.toLocaleString("ja-JP")+'円 / kg（全農家共通）'
+        +((d.unitN>0)?('　／　生葉用単価：'+d.unitN.toLocaleString("ja-JP")+'円 / kg'):'　／　生葉用単価：未設定');
       var v=viewMode();
       outWrap.innerHTML=(v==="table")?buildTable(d):buildList(d);
       lgWrap.style.display=showDest?"":"none";

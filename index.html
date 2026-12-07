@@ -120,7 +120,7 @@ try{localStorage.setItem('shiro.farm.sync','https://script.google.com/macros/s/A
   }catch(e){}
 })();</script>
 <!-- しろう農園スケジュール管理アプリ v4.55 (2026-11-08 誤流入したテストデータ（山田農園・平良農園とその名簿・旧入力表・支払い済み等の行）を起動時に自動一掃) -->
-<meta name="application-version" content="6.21" />
+<meta name="application-version" content="6.22" />
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
 <meta name="theme-color" content="#D8E8CC" />
@@ -1163,10 +1163,10 @@ body{
     var t=e.target;
     if(!t||!t.classList||!t.classList.contains("namesel"))return;
     if(t.value===ADMIN_NAME){
+      /* v6.22: 「データー管理」は一時的な画面移動として扱い、端末に保存しない（次回起動はカレンダー） */
       dispName=ADMIN_NAME;
-      try{localStorage.setItem(NAME_KEY,ADMIN_NAME);}catch(err){}
       syncNames();adminOpen();
-      t.value="";dispName="";syncNames();          /* 選択を未選択に戻す(再選択でchangeが出るように) */
+      t.value="";dispName=selName;syncNames();     /* 選択は元の氏名に戻す（再選択でchangeが出るように） */
       return;
     }
     selName=(NAMES.indexOf(t.value)>=0&&t.value!==ADMIN_NAME)?t.value:ALLNAME;
@@ -7135,7 +7135,9 @@ try{if(window.__keepRestore)window.__keepRestore();}catch(e){}
 try{if(window.__setRestore)window.__setRestore();}catch(e){}
 setTimeout(function(){try{if(window.__setMirror)window.__setMirror();}catch(e){}},1200);
 setInterval(function(){try{if(window.__setMirror)window.__setMirror();}catch(e){}},4000);
-if((function(){try{return localStorage.getItem("shiro.farm.name")===ADMIN_NAME;}catch(e){return false;}})()){open();var _ss=document.querySelectorAll(".namesel");for(var _i=0;_i<_ss.length;_i++){_ss[_i].value="";}}
+/* v6.22: 起動時は必ず「しろう農園スケジュール管理表」（カレンダー）を表示する。以前「データー管理」を選んだ端末に残っている保存値はここで通常の氏名へ戻す */
+try{if(localStorage.getItem("shiro.farm.name")===ADMIN_NAME){localStorage.removeItem("shiro.farm.name");}}catch(e){}
+try{adm.classList.remove("on");adm.setAttribute("aria-hidden","true");var _pn=document.getElementById("adm-panel");if(_pn){_pn.classList.remove("on");_pn.setAttribute("aria-hidden","true");}var _ss=document.querySelectorAll(".namesel");for(var _i=0;_i<_ss.length;_i++){_ss[_i].value=(typeof dispName!=="undefined"?dispName:"");}}catch(e){}
 })();
 </script>
 <script>

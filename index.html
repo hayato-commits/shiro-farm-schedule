@@ -120,7 +120,7 @@ try{localStorage.setItem('shiro.farm.sync','https://script.google.com/macros/s/A
   }catch(e){}
 })();</script>
 <!-- しろう農園スケジュール管理アプリ v4.55 (2026-11-08 誤流入したテストデータ（山田農園・平良農園とその名簿・旧入力表・支払い済み等の行）を起動時に自動一掃) -->
-<meta name="application-version" content="6.13" />
+<meta name="application-version" content="6.19" />
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
 <meta name="theme-color" content="#D8E8CC" />
@@ -531,8 +531,12 @@ body{
 #pay-detail .ms-to .sama{font-size:12px;margin-left:2px}
 #pay-detail .ms-co{text-align:right;line-height:1.55;margin:-40px 0 10px;font-size:11.5px}
 #pay-detail .ms-amt{font-size:15px;font-weight:700;margin:6px 0 8px;letter-spacing:.04em}
-#pay-detail table.ms-tbl{width:100%;border-collapse:collapse;font-size:11.5px}
-#pay-detail table.ms-tbl th,#pay-detail table.ms-tbl td{border:1px solid #333;padding:5px 4px;vertical-align:middle}
+/* v6.18: 明細表は全セルを格子罫線で囲む（画面・印刷とも） */
+#pay-detail table.ms-tbl{width:100%;border-collapse:collapse;border-spacing:0;font-size:11.5px;
+  border:1.5px solid #1f1f1f;border-radius:0;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#pay-detail table.ms-tbl th,#pay-detail table.ms-tbl td{
+  border:1px solid #1f1f1f !important;padding:5px 4px;vertical-align:middle;background-clip:padding-box}
+#pay-detail table.ms-tbl tr:last-child td{border-bottom:1px solid #1f1f1f !important}
 #pay-detail table.ms-tbl th{background:#f2f2ee;font-weight:600;text-align:center;white-space:nowrap}
 #pay-detail table.ms-tbl td.num{text-align:right;white-space:nowrap}
 #pay-detail table.ms-tbl td.ctr{text-align:center}
@@ -543,6 +547,24 @@ body{
 #pay-detail .ms-x:active{background:#dcdcd4}
 #pay-detail .pd-acts{display:flex;gap:8px;margin-top:14px;flex-wrap:nowrap}
 #pay-detail .pd-acts button{flex:1 1 0;min-width:0;min-height:46px;padding:10px 2px;border:none;border-radius:8px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit;touch-action:manipulation;-webkit-tap-highlight-color:transparent;white-space:nowrap}
+/* v6.17: パソコンからの直接印刷（明細カードだけを紙面に出す） */
+@media print{
+  html,body{background:#fff !important;height:auto !important;overflow:visible !important}
+  body.pay-printing > *:not(#pay-detail){display:none !important}
+  body.pay-printing #pay-detail{position:static !important;inset:auto !important;display:block !important;
+    background:#fff !important;padding:0 !important;overflow:visible !important;z-index:auto !important}
+  body.pay-printing #pay-detail .pd-card{max-width:100% !important;width:100% !important;margin:0 !important;
+    padding:0 !important;border-radius:0 !important;box-shadow:none !important}
+  body.pay-printing #pay-detail .pd-acts,
+  body.pay-printing #pay-detail .ms-x,
+  body.pay-printing #pay-detail .pdf-msg{display:none !important}
+  body.pay-printing #pay-detail table.ms-tbl{border:1.5px solid #000 !important;page-break-inside:auto}
+  body.pay-printing #pay-detail table.ms-tbl th,
+  body.pay-printing #pay-detail table.ms-tbl td{border:1px solid #000 !important}
+  body.pay-printing #pay-detail table.ms-tbl th{background:#f2f2ee !important}
+  body.pay-printing #pay-detail table.ms-tbl tr{page-break-inside:avoid}
+  @page{size:A4 portrait;margin:14mm}
+}
 
 #pay-detail .pd-pdf{background:#b4542e;color:#fff}
 #pay-detail .pd-pdf:disabled{opacity:.6}
@@ -5086,6 +5108,28 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       var oldm=card.querySelector(".pdf-msg");if(oldm&&oldm.parentNode)oldm.parentNode.removeChild(oldm);
       function done(msg,color){pb.disabled=false;pb.textContent=lb;
         var el=document.createElement("div");el.className="ms-note pdf-msg";el.style.color=color||"#2e7d32";el.style.whiteSpace="pre-wrap";el.textContent=msg;card.insertBefore(el,acts);}
+      /* v6.17: パソコンでは印刷ダイアログを直接開く（PDF保存を挟まない） */
+      var __ua=navigator.userAgent||"";
+      var __mobile=/iP(hone|ad|od)|Android/i.test(__ua)||((navigator.maxTouchPoints||0)>1&&/Macintosh/.test(__ua));
+      if(!__mobile&&typeof window.print==="function"){
+        var cleaned=false;
+        function __clean(){
+          if(cleaned)return;cleaned=true;
+          try{document.body.classList.remove("pay-printing");}catch(e){}
+          try{window.removeEventListener("afterprint",__clean);}catch(e){}
+          pb.disabled=false;pb.textContent=lb;
+        }
+        try{
+          document.body.classList.add("pay-printing");
+          window.addEventListener("afterprint",__clean);
+          setTimeout(function(){
+            try{window.print();}catch(e){__clean();done("印刷ダイアログを開けませんでした: "+(e&&e.message?e.message:e),"#b4542e");return;}
+            done("印刷ダイアログを開きました。プリンターを選んで印刷してください。");
+            setTimeout(__clean,2000);
+          },80);
+          return;
+        }catch(e0){__clean();}
+      }
       printPayPdf(nm,function(via){
         if(via==="share"){done("共有画面を開きました。「印刷」を選ぶとそのまま印刷できます。");}
         else if(via==="download"){done("印刷用PDFを保存しました。保存したPDFを開いて印刷してください。");}
@@ -5134,7 +5178,41 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     ov.appendChild(box);document.body.appendChild(ov);
   }
   window.__openDatePicker=openDatePicker;
-  function buildPayContent(root){
+  /* v6.16: 農家の表示順（指定順→残りは登録順）を全画面で共通化 */
+  window.__FARMER_ORDER=["しろう農園","宮国勝治","宮国秀昭","渡真利元三","垣花涼子","与那覇国夫","砂川春樹","西里智美","宮国明夫","友利芳子","宮国健二","宮国美喜子","宮国真次","垣花公三","砂川真由美","砂川広美","新里大吾","崎原禎秋","宮国くみこ","平良幸夫|平良幸男","まるごと宮古島","上地彰"];
+  window.__farmerNmNorm=function(x){
+    var t=String(x==null?"":x);
+    try{if(t.normalize)t=t.normalize("NFKC");}catch(e){}
+    return t.replace(/[\s\u3000]+/g,"");
+  };
+  window.__farmerOrderPos=function(){
+    var pos={},L=window.__FARMER_ORDER;
+    for(var k=0;k<L.length;k++){
+      var alts=String(L[k]).split("|");
+      for(var a=0;a<alts.length;a++){var n=window.__farmerNmNorm(alts[a]);if(n&&pos[n]===undefined)pos[n]=k;}
+    }
+    return pos;
+  };
+  window.__farmerOrderIdx=function(list){   /* 元配列のインデックスを並べ替えて返す */
+    var pos=window.__farmerOrderPos(),idx=[];
+    if(!(list instanceof Array))return idx;
+    for(var j=0;j<list.length;j++)idx.push(j);
+    idx.sort(function(a,b){
+      var pa=pos[window.__farmerNmNorm(list[a])],pb=pos[window.__farmerNmNorm(list[b])];
+      var ha=(pa!==undefined),hb=(pb!==undefined);
+      if(ha&&hb)return pa-pb;
+      if(ha)return -1;
+      if(hb)return 1;
+      return a-b;
+    });
+    return idx;
+  };
+  window.__farmerOrderSort=function(list){   /* 名前の配列を指定順に並べ替えて返す */
+    var idx=window.__farmerOrderIdx(list||[]),out=[];
+    for(var i=0;i<idx.length;i++)out.push(list[idx[i]]);
+    return out;
+  };
+    function buildPayContent(root){
     var ym=payMonth(),UNIT=100;
     var ttl=document.createElement("div");ttl.className="scr-cap";ttl.style.fontSize="13px";ttl.style.letterSpacing="0";
     ttl.innerHTML='支払い確認（月別・全農家）<span class=\'ver-chip\'>v4.67</span>';
@@ -5184,6 +5262,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       if(document.activeElement!==uinp)uinp.value=String(UNIT);
       if(document.activeElement!==uinpN)uinpN.value=String(UNIT_N);
       var names=farmers.slice();
+      /* v6.16: 明細の並びを農家リストと同じ順に */
       (function(){   /* 加工用・生葉用の名簿だけで入力された農家も表示する（v4.50） */
         ["shiro.farm.aloeledger","shiro.farm.aloeledger.nama"].forEach(function(kk0){
           var nl=rdJSON(kk0);if(!(nl instanceof Array))return;
@@ -5191,6 +5270,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
             if(pp2.length===3&&+pp2[0]===ym.y&&(+pp2[1]-1)===ym.m&&r2.name&&names.indexOf(r2.name)<0)names.push(r2.name);}
         });
       })();
+      names=window.__farmerOrderSort(names);
       var t=document.createElement("table");t.className="scr-table";
       var fields=["農家名","納品量(kg)","単価(加工/生葉)","支払額(円)","支払日","支払い済"];
       var tr=document.createElement("tr");
@@ -5362,6 +5442,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       var unit=(typeof payUnitFor==="function")?payUnitFor(y,m):100;
       var dm=(window.__destMapFresh?window.__destMapFresh():{});
       var names=(window.__farmersRef?window.__farmersRef():[]).slice();
+      names=window.__farmerOrderSort(names);   /* v6.16: 農家リストと同じ順 */
       var map={},dcell={},seen={},dayList=[],used={};
       names.forEach(function(nm){
         map[nm]={};dcell[nm]={};
@@ -5588,14 +5669,18 @@ function buildLedger(root){
       rvBox.style.display=show?"":"none";
       if(show)renderRv();
     });
+    var FARMER_ORDER=window.__FARMER_ORDER;
+    function orderIdx(){ return window.__farmerOrderIdx(farmers); }
     function render(){
       lst.innerHTML="";
       if(!farmers.length){
         var e=document.createElement("div");e.className="scr-empty";e.textContent="登録された農家はありません";lst.appendChild(e);return;
       }
-      for(var i=0;i<farmers.length;i++){
+      var ord=orderIdx();
+      for(var q=0;q<ord.length;q++){
+        var i=ord[q];
         var row=document.createElement("div");row.className="scr-row";row.setAttribute("data-f",i);row.style.cursor="default";
-        row.innerHTML='<span class="scr-idx">'+(i+1)+'</span><span class="scr-name">'+esc2(farmers[i])+'</span>'
+        row.innerHTML='<span class="scr-idx">'+(q+1)+'</span><span class="scr-name">'+esc2(farmers[i])+'</span>'
                      +'<span class="scr-cnt">'+((recs[farmers[i]]||[]).length||"")+'</span>'
                      +'<span class="scr-del" data-i="'+i+'" aria-label="削除">×</span>';
         lst.appendChild(row);
@@ -6592,7 +6677,7 @@ function buildLedger(root){
       +'</tr>'
       +'<tr>'
       +'<td style="border:1px solid #b7c0b1;padding:3px"><select class="scr-cell" id="awl-name" style="width:100%"><option value="">農家名を選択</option>'
-      +aloeFarmers().map(function(c){return '<option>'+esc2(c)+'</option>';}).join("")+'</select></td>'
+      +window.__farmerOrderSort(aloeFarmers()).map(function(c){return '<option>'+esc2(c)+'</option>';}).join("")+'</select></td>'   /* v6.19: 農家リストと同じ順 */
       +'<td style="border:1px solid #6f8f6a;background:#a3c99e;padding:3px"><input type="date" class="scr-cell" id="awl-ap" style="width:100%;padding:3px 4px"></td>'
       +'<td style="border:1px solid #6f8f6a;background:#a3c99e;padding:3px"><div style="display:flex;align-items:center;gap:2px"><input type="number" step="any" min="0" max="10000" class="scr-cell" id="awl-kg" placeholder="例:10" style="width:100%;min-width:0;flex:1;padding:3px 4px;text-align:left"><span style="font-size:10.5px;font-weight:700;color:#33502c;padding-right:2px">kg</span></div></td>'
       +'<td style="border:1px solid #ab9768;background:#f2e6cd;padding:3px"><div style="display:flex;align-items:center;gap:2px"><input type="number" step="any" min="0" max="10000" class="scr-cell" id="awl-area" placeholder="例:10" style="width:100%;min-width:0;flex:1;padding:3px 4px;text-align:left"><span style="font-size:10.5px;font-weight:700;color:#33502c;padding-right:2px">kg</span></div></td>'

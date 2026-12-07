@@ -120,7 +120,7 @@ try{localStorage.setItem('shiro.farm.sync','https://script.google.com/macros/s/A
   }catch(e){}
 })();</script>
 <!-- しろう農園スケジュール管理アプリ v4.55 (2026-11-08 誤流入したテストデータ（山田農園・平良農園とその名簿・旧入力表・支払い済み等の行）を起動時に自動一掃) -->
-<meta name="application-version" content="6.12" />
+<meta name="application-version" content="6.13" />
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
 <meta name="theme-color" content="#D8E8CC" />
@@ -852,14 +852,22 @@ body{
     local = meta(local);
     if (!mergeInto(local, remote)) return false;
     try { localStorage.setItem(KEY, JSON.stringify(local)); } catch (e2) {}
+    window.__salesGen = (window.__salesGen || 0) + 1;   /* v6.13: 画面側の作り直しを促す */
     return true;
   };
-  window.__salesStoreReload = function () { init(); };
+  var GEN = 0;
+  window.__salesStoreReload = function () { init(); GEN = window.__salesGen || 0; };
+  /* v6.13: 読み書きのたびに世代を確認。同期で取り込んでいたら先に読み直す */
+  function syncGen() {
+    var g = window.__salesGen || 0;
+    if (g !== GEN) { init(); GEN = g; }
+  }
   window.agentdb = {
     executeQuery: function (name, params) {
       params = params || {};
       return new Promise(function (resolve, reject) {
         try {
+          syncGen();
           if (!Q[name]) throw new Error('未対応のクエリ: ' + name);
           var rows = Q[name](params) || [];
           resolve({ rows: rows, row_count: rows.length });
@@ -7705,7 +7713,7 @@ if((function(){try{return localStorage.getItem("shiro.farm.name")===ADMIN_NAME;}
 </script>
 <script>
 /* =========================================================================
-   通販データ管理 v1.03  (農園アプリ v6.12)
+   通販データ管理 v1.03  (農園アプリ v6.13)
    月間売上集計 v1.03（アロエ農園・日ごとの数量入力）を Shadow DOM で埋め込み。
    保存先: ワークスペースDB (sales / products)
    ========================================================================= */
@@ -9326,6 +9334,7 @@ const SECTIONS = [
     wrap.appendChild(host);
     body.appendChild(wrap);
 
+    try { if (window.__salesStoreReload) window.__salesStoreReload(); } catch (e0) {}   /* v6.13: 開くたびに最新の保管データを読み直す */
     try { runApp(R); } catch (e) {
       var d = R.getElementById && R.getElementById("error");
       if (d) { d.hidden = false; d.textContent = "読み込みに失敗しました: " + e.message; }

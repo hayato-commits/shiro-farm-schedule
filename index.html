@@ -120,7 +120,7 @@ try{localStorage.setItem('shiro.farm.sync','https://script.google.com/macros/s/A
   }catch(e){}
 })();</script>
 <!-- しろう農園スケジュール管理アプリ v4.55 (2026-11-08 誤流入したテストデータ（山田農園・平良農園とその名簿・旧入力表・支払い済み等の行）を起動時に自動一掃) -->
-<meta name="application-version" content="6.11" />
+<meta name="application-version" content="6.12" />
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
 <meta name="theme-color" content="#D8E8CC" />
@@ -569,23 +569,109 @@ body{
   var KEY = 'shiro_farm_sales_v1';
   var SEED = window.__SEED__ || { products: [], sales: [], settings: {} };
   var db = null;
+  var SNAP = { s: {}, p: {} };   /* v6.12: 直近保存時の内容（差分から行ごとの時刻を付ける） */
 
-  function persist() {
-    try { localStorage.setItem(KEY, JSON.stringify(db)); }
-    catch (e) { console.warn('[local] 保存できませんでした', e); }
+  function sigOf(r) { return JSON.stringify(r); }
+  function keyOf(r) { return r.d + '|' + Number(r.p); }
+  function pidKey(p) { return String(Number(p.id)); }
+  function meta(o) {   /* v6.12: 行時刻 ts と削除の墓石 del を必ず用意 */
+    if (!o.ts || typeof o.ts !== 'object') o.ts = { s: {}, p: {} };
+    if (!o.ts.s) o.ts.s = {};
+    if (!o.ts.p) o.ts.p = {};
+    if (!o.del || typeof o.del !== 'object') o.del = { s: {}, p: {} };
+    if (!o.del.s) o.del.s = {};
+    if (!o.del.p) o.del.p = {};
+    return o;
+  }
+  function buildSnap(o) {
+    var out = { s: {}, p: {} };
+    (o.sales || []).forEach(function (r) { out.s[keyOf(r)] = sigOf(r); });
+    (o.products || []).forEach(function (r) { out.p[pidKey(r)] = sigOf(r); });
+    return out;
+  }
+  /* v6.12: 行単位マージ。時刻の新しい方を採用し、削除は墓石(del)で伝える */
+  function mergeInto(local, remote) {
+    if (!remote || typeof remote !== 'object' || !Array.isArray(remote.products)) return false;
+    meta(local); meta(remote);
+    var ch = false;
+    function mergeRows(lRows, rRows, lTs, rTs, lDel, rDel, keyFn) {
+      var lmap = {}, i;
+      for (i = 0; i < lRows.length; i++) lmap[keyFn(lRows[i])] = i;
+      var rmap = {};
+      for (i = 0; i < rRows.length; i++) if (rRows[i] && typeof rRows[i] === 'object') rmap[keyFn(rRows[i])] = rRows[i];
+      /* 1) リモートの削除を反映 */
+      var kill = [];
+      for (var k in rDel) {
+        var rdT = +rDel[k] || 0; if (!rdT) continue;
+        if (rdT > (+lTs[k] || 0)) { kill.push(k); lDel[k] = rdT; delete lTs[k]; ch = true; }
+      }
+      if (kill.length) {
+        lRows = lRows.filter(function (r) { return kill.indexOf(keyFn(r)) < 0; });
+        lmap = {};
+        for (i = 0; i < lRows.length; i++) lmap[keyFn(lRows[i])] = i;
+      }
+      /* 2) 追加・更新（リモートの方が新しい行だけ） */
+      for (var k2 in rmap) {
+        var row = rmap[k2];
+        var rt = +rTs[k2] || 0, lt = +lTs[k2] || 0, ld = +lDel[k2] || 0;
+        if (rt <= lt || rt <= ld) continue;
+        if (lmap[k2] === undefined) { lRows.push(row); }
+        else if (sigOf(lRows[lmap[k2]]) !== sigOf(row)) { lRows[lmap[k2]] = row; }
+        else { lTs[k2] = rt; delete lDel[k2]; continue; }
+        lTs[k2] = rt; delete lDel[k2]; ch = true;
+      }
+      return lRows;
+    }
+    local.sales = mergeRows(local.sales || [], remote.sales || [], local.ts.s, remote.ts.s, local.del.s, remote.del.s, keyOf);
+    local.products = mergeRows(local.products || [], remote.products || [], local.ts.p, remote.ts.p, local.del.p, remote.del.p, pidKey);
+    /* 3) 設定は手元に無いキーだけ補完 */
+    var ls = local.settings || (local.settings = {}), rs = remote.settings || {};
+    for (var k3 in rs) { if (ls[k3] === undefined || ls[k3] === null || ls[k3] === '') { ls[k3] = rs[k3]; ch = true; } }
+    return ch;
+  }
+  function prune() {   /* 古い墓石を掃除（120日） */
+    var cut = Date.now() - 120 * 864e5;
+    [['s', db.sales || []], ['p', db.products || []]].forEach(function (t) {
+      var kind = t[0], have = {};
+      t[1].forEach(function (r) { have[kind === 's' ? keyOf(r) : pidKey(r)] = 1; });
+      var dl = db.del[kind];
+      for (var k in dl) { if (+dl[k] < cut || have[k]) delete dl[k]; }
+    });
+  }
+  function persist(silent) {
+    try {
+      if (db) {
+        meta(db);
+        /* 他端末から取り込んだ分を消さないよう、保存前に必ず保管分とマージ */
+        var stored = null;
+        try { stored = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e0) { stored = null; }
+        if (stored) mergeInto(db, stored);
+        var now = Date.now(), o = buildSnap(db), k;
+        for (k in o.s) { if (SNAP.s[k] !== o.s[k]) db.ts.s[k] = now; }
+        for (k in SNAP.s) { if (o.s[k] === undefined) { if (db.ts.s[k]) db.del.s[k] = now; delete db.ts.s[k]; } }
+        for (k in o.p) { if (SNAP.p[k] !== o.p[k]) db.ts.p[k] = now; }
+        for (k in SNAP.p) { if (o.p[k] === undefined) { if (db.ts.p[k]) db.del.p[k] = now; delete db.ts.p[k]; } }
+        SNAP = o;
+        localStorage.setItem(KEY, JSON.stringify(db));
+      }
+    } catch (e) { console.warn('[local] 保存できませんでした', e); }
+    if (silent) return;
+    try { if (window.__setMirror) window.__setMirror(); } catch (e2) {}
+    try { if (window.__syncPushNow) window.__syncPushNow(); } catch (e3) {}
   }
   function init() {
     try {
       var raw = localStorage.getItem(KEY);
-      if (raw) { var o = JSON.parse(raw); if (o && o.v === 1 && o.products) { db = o; return; } }
+      if (raw) { var o = JSON.parse(raw); if (o && o.v === 1 && o.products) { db = meta(o); SNAP = buildSnap(db); prune(); return; } }
     } catch (e) { console.warn('[local] 既存データを読めません', e); }
-    db = {
+    db = meta({
       v: 1,
       products: SEED.products || [],
       sales: (SEED.sales || []).map(function (r) { return { d: r[0], p: r[1], q: r[2], a: r[3], m: r[4] }; }),
       settings: SEED.settings || {},
-    };
-    persist();
+    });
+    SNAP = buildSnap(db);
+    persist(true);
   }
   function pad2(n) { return (n < 10 ? '0' : '') + n; }
   function ymPrefix(params) { return params.year + '-' + pad2(Number(params.month)); }
@@ -758,6 +844,17 @@ body{
   };
 
   init();
+  /* v6.12: 同期（xl封筒）から呼ばれる通販データの取り込み口 */
+  window.__salesMerge = function (remote) {
+    var local = null;
+    try { local = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { local = null; }
+    if (!local || typeof local !== 'object' || !Array.isArray(local.products)) local = { v: 1, products: [], sales: [], settings: {} };
+    local = meta(local);
+    if (!mergeInto(local, remote)) return false;
+    try { localStorage.setItem(KEY, JSON.stringify(local)); } catch (e2) {}
+    return true;
+  };
+  window.__salesStoreReload = function () { init(); };
   window.agentdb = {
     executeQuery: function (name, params) {
       params = params || {};
@@ -1501,7 +1598,7 @@ body{
   var SETKEYS=["shiro.farm.payinfo","shiro.farm.payunit","shiro.farm.payunit.last","shiro.farm.payunit.nama","shiro.farm.paydest",
                "shiro.farm.destlast","shiro.farm.dest","shiro.farm.destmst","shiro.farm.yld","shiro.farm.yldrng",
                "shiro.farm.product","shiro.farm.material","shiro.farm.material.bak","shiro.farm.material.schema","shiro.farm.material.inlog","shiro.farm.material.inlog.bak","shiro.farm.material.reorder","shiro.farm.material.reorderItem","shiro.farm.products","shiro.farm.pcal","shiro.farm.pcal.bak","shiro.farm.contract","shiro.farm.farmers",
-               "shiro.farm.farmerRecs","shiro.farm.deliv","shiro.farm.farmers.bak","shiro.farm.clients","shiro.farm.payrng","shiro.farm.workitems","shiro.farm.workitems.bak","shiro.farm.wcal","shiro.farm.wcal.bak","shiro.farm.wcalend","shiro.farm.wcalend.bak","shiro.farm.workledger","shiro.farm.aloeledger","shiro.farm.aloeledger.nama","shiro.farm.aloeledger.bak","shiro.farm.aloeledger.nama.bak","shiro.farm.workledger.bak","shiro.farm.wpayunit","shiro.farm.wpaid","shiro.farm.wpaydate","shiro.farm.ec","shiro.farm.ec.bak"];
+               "shiro.farm.farmerRecs","shiro.farm.deliv","shiro.farm.farmers.bak","shiro.farm.clients","shiro.farm.payrng","shiro.farm.workitems","shiro.farm.workitems.bak","shiro.farm.wcal","shiro.farm.wcal.bak","shiro.farm.wcalend","shiro.farm.wcalend.bak","shiro.farm.workledger","shiro.farm.aloeledger","shiro.farm.aloeledger.nama","shiro.farm.aloeledger.bak","shiro.farm.aloeledger.nama.bak","shiro.farm.workledger.bak","shiro.farm.wpayunit","shiro.farm.wpaid","shiro.farm.wpaydate","shiro.farm.ec","shiro.farm.ec.bak","shiro_farm_sales_v1"];
   function isNotEmpty(v){
     if(v===null||v===undefined||v==="")return false;
     if(v instanceof Array)return v.length>0;
@@ -6793,7 +6890,7 @@ function buildLedger(root){
               "shiro.farm.payinfo","shiro.farm.payunit","shiro.farm.payunit.last","shiro.farm.payunit.nama","shiro.farm.paydest",
               "shiro.farm.yld","shiro.farm.yldrng","shiro.farm.farmers","shiro.farm.farmerRecs",
               "shiro.farm.farmerdel","shiro.farm.deliv","shiro.farm.clients","shiro.farm.payrng","shiro.farm.workitems","shiro.farm.wcal","shiro.farm.wcalend","shiro.farm.workledger","shiro.farm.wpaydate","shiro.farm.aloeledger","shiro.farm.aloeledger.nama","shiro.farm.aloeledger.bak","shiro.farm.aloeledger.nama.bak","shiro.farm.paywipe",
-              "shiro.farm.ec","shiro.farm.ec.bak"];   /* v6.11: 通販も aloeledger と全く同じ xl 全ストア共有へ */
+              "shiro.farm.ec","shiro.farm.ec.bak","shiro_farm_sales_v1"];   /* v6.12: 実際に使われている通販画面（月間売上集計）の保存キーを共有対象に追加 */
     var LAST="shiro.sync.last",TS="shiro.sync.ts";
     function rd(k){try{var s=localStorage.getItem(k);return s===null?undefined:JSON.parse(s);}catch(e){return undefined;}}
     function wr(k,v){try{if(v===undefined||v===null)localStorage.removeItem(k);else localStorage.setItem(k,JSON.stringify(v));}catch(e){}}
@@ -6821,29 +6918,41 @@ function buildLedger(root){
         }
         wr(PWK,pwR);ts[PWK]=+((r[PWK]&&r[PWK].t)||0);last[PWK]=JSON.stringify(pwR);ch=true;pwL=pwR;
       }
+      var chg=[];
       for(var k in r){
         var e=r[k];if(!e||typeof e!=="object")continue;
         if(KEYS.indexOf(k)<0)continue;
         if((k==="shiro.farm.payinfo"||k==="shiro.farm.wpaydate")&&pwR<pwL)continue;   /* v4.81: リセットより古い支払日データは受け取らない（よみがえり防止） */
         var rt=+(e.t||0),lt=+(ts[k]||0);
         var rv=e.v;
+        if(k==="shiro_farm_sales_v1"){   /* v6.12: 通販は行単位マージ（全置換しない） */
+          if(window.__salesMerge&&window.__salesMerge(rv)){ts[k]=rt;last[k]=JSON.stringify(rd(k));ch=true;chg.push(k);}
+          else{ts[k]=Math.max(rt,lt);last[k]=JSON.stringify(rd(k));}
+          continue;
+        }
         var emptyV=(rv===null||rv===undefined||(rv instanceof Array&&!rv.length)||(rv&&typeof rv==="object"&&!(rv instanceof Array)&&!Object.keys(rv).length));
-        if(emptyV&&rt>lt){if(k==="shiro.farm.payinfo"||k==="shiro.farm.wpaydate"){wr(k,rv);ch=true;}ts[k]=rt;last[k]=JSON.stringify(rv===undefined?null:rv);continue;}   /* v4.81: 支払日は空の削除も反映する（他は空では消さない） */
+        if(emptyV&&rt>lt){if(k==="shiro.farm.payinfo"||k==="shiro.farm.wpaydate"){wr(k,rv);ch=true;chg.push(k);}ts[k]=rt;last[k]=JSON.stringify(rv===undefined?null:rv);continue;}   /* v4.81: 支払日は空の削除も反映する（他は空では消さない） */
         if(rt>lt){
           if(k==="shiro.farm.destmst"&&rv instanceof Array){   /* 納入先は和集合 */
             var lv=rd(k);if(!(lv instanceof Array))lv=[];
             for(var q=0;q<rv.length;q++){if(rv[q]&&lv.indexOf(rv[q])<0)lv.push(rv[q]);}
-            wr(k,lv);ts[k]=rt;last[k]=JSON.stringify(lv);ch=true;continue;
+            wr(k,lv);ts[k]=rt;last[k]=JSON.stringify(lv);ch=true;chg.push(k);continue;
           }
           if(k==="shiro.farm.dest"&&rv&&typeof rv==="object"&&!(rv instanceof Array)){   /* 割当はキー単位で補完 */
             var lv2=rd(k);if(!lv2||typeof lv2!=="object"||lv2 instanceof Array)lv2={};
             for(var kk in rv){if(rv[kk]&&!lv2[kk])lv2[kk]=rv[kk];}
-            wr(k,lv2);ts[k]=rt;last[k]=JSON.stringify(lv2);ch=true;continue;
+            wr(k,lv2);ts[k]=rt;last[k]=JSON.stringify(lv2);ch=true;chg.push(k);continue;
           }
-          wr(k,rv);ts[k]=rt;last[k]=JSON.stringify(rv===undefined?null:rv);ch=true;
+          wr(k,rv);ts[k]=rt;last[k]=JSON.stringify(rv===undefined?null:rv);ch=true;chg.push(k);
         }
       }
-      if(ch){setJ(TS,ts);setJ(LAST,last);window.__xlDirty=true;}
+      if(ch){
+        setJ(TS,ts);setJ(LAST,last);
+        var onlySales=chg.length>0;
+        for(var gi=0;gi<chg.length;gi++){if(chg[gi]!=="shiro_farm_sales_v1"){onlySales=false;break;}}
+        if(!onlySales)window.__xlDirty=true;   /* 通販だけの更新は画面内で差し替える（全体再読込しない） */
+        try{if(window.__salesRefreshUI){setTimeout(function(){try{window.__salesRefreshUI();}catch(er){}},250);}}catch(eR){}
+      }
       return ch;
     };
     /* 反映後の再読込（入力中は避ける／10秒に1回まで） */
@@ -7596,7 +7705,7 @@ if((function(){try{return localStorage.getItem("shiro.farm.name")===ADMIN_NAME;}
 </script>
 <script>
 /* =========================================================================
-   通販データ管理 v1.03  (農園アプリ v6.11)
+   通販データ管理 v1.03  (農園アプリ v6.12)
    月間売上集計 v1.03（アロエ農園・日ごとの数量入力）を Shadow DOM で埋め込み。
    保存先: ワークスペースDB (sales / products)
    ========================================================================= */
@@ -8817,6 +8926,7 @@ async function flushSave() {
   }
   App.saving = false;
   if (App.pending.size) App.flushTimer = setTimeout(flushSave, 600);
+  else if (window.__salesNeedRefresh) setTimeout(function () { if (window.__salesRefreshUI) window.__salesRefreshUI(); }, 400);
 }
 
 /* ---------------- 集計 ---------------- */
@@ -9146,6 +9256,31 @@ async function boot() {
   console.log('[render] ready');
 }
 
+/* v6.12: 他の端末の通販データを取り込んだあと、開いている画面を作り直す */
+window.__salesRefreshUI = async function () {
+  try {
+    if (!document.getElementById('sales102-host')) return false;   /* 通販画面を開いていないときは何もしない */
+    if (App.pending && App.pending.size) { window.__salesNeedRefresh = true; return false; }
+    if (App.saving) { window.__salesNeedRefresh = true; return false; }
+    if (window.__salesStoreReload) window.__salesStoreReload();
+    const prodRes = await agentdb.executeQuery('load_products');
+    App.products = (prodRes.rows || []).map((p) => ({
+      ...p,
+      id: Number(p.id),
+      unit_price: Number(p.unit_price),
+      export_col: Number(p.export_col),
+      sort_order: Number(p.sort_order),
+    }));
+    App.productById = {};
+    App.products.forEach((p) => { App.productById[p.id] = p; });
+    await loadMonth(App.ym, { keepDay: true });
+    if (App.tab === 'price' && typeof PriceView !== 'undefined') PriceView.load();
+    window.__salesNeedRefresh = false;
+    setStatus('他の端末のデータを反映しました');
+    return true;
+  } catch (e) { console.warn('[sync] refresh failed', e); return false; }
+};
+
 const SECTIONS = [
   { el: '#content', render: () => boot() },
 ];
@@ -9200,6 +9335,7 @@ const SECTIONS = [
 })();
 
 </script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"4edd5f8ec12a48cfa682ab8261b80a79","spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"4edd5f8ec12a48cfa682ab8261b80a79","spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"4edd5f8ec12a48cfa682ab8261b80a79","spa":2}' crossorigin="anonymous"></script>
 </body>

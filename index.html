@@ -120,7 +120,7 @@ try{localStorage.setItem('shiro.farm.sync','https://script.google.com/macros/s/A
   }catch(e){}
 })();</script>
 <!-- しろう農園スケジュール管理アプリ v4.55 (2026-11-08 誤流入したテストデータ（山田農園・平良農園とその名簿・旧入力表・支払い済み等の行）を起動時に自動一掃) -->
-<meta name="application-version" content="6.22" />
+<meta name="application-version" content="6.26" />
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
 <meta name="theme-color" content="#D8E8CC" />
@@ -5378,21 +5378,30 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     var now=new Date(),ym={y:now.getFullYear(),m:now.getMonth()};
     var showDest=true,mode="auto";
     var PAL=[
-      {bg:'#E1F0E4',fg:'#1E5B37',bd:'#2E7D4F'},
-      {bg:'#FBE6DA',fg:'#8A3A16',bd:'#C0562F'},
-      {bg:'#DFEAFB',fg:'#1B4A85',bd:'#2F6DB5'},
-      {bg:'#F0E4F7',fg:'#5C2D7A',bd:'#8E44AD'},
-      {bg:'#F8F0D2',fg:'#6B5200',bd:'#B58900'},
-      {bg:'#D9F1F1',fg:'#0A5B5B',bd:'#0E8A8A'},
-      {bg:'#FADEE7',fg:'#8C1038',bd:'#C2185B'},
-      {bg:'#EAE4E1',fg:'#4A3029',bd:'#5D4037'}
+      {bg:'#FFCC66',fg:'#624700',bd:'#624700'},
+      {bg:'#FFFF00',fg:'#4E4E00',bd:'#4E4E00'},
+      {bg:'#FBE3D6',fg:'#644432',bd:'#644432'},
+      {bg:'#84E291',fg:'#035821',bd:'#035821'},
+      {bg:'#CF61EE',fg:'#421050',bd:'#421050'},
+      {bg:'#C1E5F5',fg:'#175264',bd:'#175264'},
+      {bg:'#FF6600',fg:'#501200',bd:'#501200'}
     ];
+    /* 色サンプル.xlsx の納入先別カラー（納入先名で固定） */
+    var FIXED=[
+      {k:['ｺｰﾗﾙ','コーラル'],i:0},
+      {k:['アロエベラ本舗','アロエベラホンポ'],i:1},
+      {k:['沖縄アロエ'],i:2},
+      {k:['しろう農園'],i:3},
+      {k:['楠夕子'],i:4},
+      {k:['堀道政'],i:5}
+    ];
+
     function el(t,s,txt){var d=document.createElement(t);if(s)d.style.cssText=s;if(txt!=null)d.textContent=txt;return d;}
     var wrapAll=el("div","margin-top:6px");
     root.appendChild(wrapAll);
 
     var ttl=el("div","font-size:13px;font-weight:800;letter-spacing:0;line-height:1.5");
-    ttl.innerHTML='全農家収穫確認（農家別 収穫確認表）<span class=\'ver-chip\'>v5.67</span>';
+    ttl.innerHTML='全農家収穫確認（農家別 収穫確認表）<span class=\'ver-chip\'>v5.71</span>';
     wrapAll.appendChild(ttl);
     wrapAll.appendChild(el("div","font-size:11.5px;color:#6d7c66;line-height:1.6;margin-top:2px",
       "アロエ農家管理の全農家の納品日・納品数量と、加工用単価から計算した金額です"));
@@ -5470,7 +5479,17 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       Object.keys(dcell).forEach(function(nm){Object.keys(dcell[nm]).forEach(function(k){used[dcell[nm][k]]=1;});});
       dayList.sort(function(a,b){return a-b;});
       var destList=Object.keys(used).sort(function(a,b){return String(a).localeCompare(String(b),"ja");});
-      var cidx={};destList.forEach(function(n,ix){cidx[n]=ix%PAL.length;});
+      var cidx={},usedIdx={};
+      destList.forEach(function(n){
+        for(var q=0;q<FIXED.length;q++){ var f=FIXED[q]; if(usedIdx[f.i])continue;
+          for(var kk2=0;kk2<f.k.length;kk2++){ if(String(n).indexOf(f.k[kk2])>=0){ cidx[n]=f.i; usedIdx[f.i]=1; return; } } }
+      });
+      var seq=0;
+      destList.forEach(function(n){
+        if(cidx[n]!=null) return;
+        while(usedIdx[seq%PAL.length]) seq++;
+        cidx[n]=seq%PAL.length; usedIdx[cidx[n]]=1; seq++;
+      });
       var kgByF={},kgKByF={},kgNByF={},yenByF={},dayTotal={},grandKg=0,grandYen=0;
       names.forEach(function(nm){
         var s=0,sk=0,sn=0;
@@ -5587,7 +5606,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       d.destList.forEach(function(n){
         var p=PAL[d.cidx[n]||0];
         var it=el("span","display:inline-flex;align-items:center;gap:5px;font-size:11px;font-weight:700;color:#2b3f2f;white-space:nowrap");
-        it.appendChild(el("span","display:inline-block;width:16px;height:16px;border-radius:5px;background:"+p.bd+";border:1px solid "+p.bd));
+        it.appendChild(el("span","display:inline-block;min-width:26px;height:19px;line-height:19px;text-align:center;background:"+p.bg+";color:"+p.fg+";border:1px solid #e2e8dc;font-size:10.5px;font-weight:800;font-variant-numeric:tabular-nums;padding:0 3px","12"));
         it.appendChild(el("span",null,n));
         lg.appendChild(it);
       });
@@ -9487,6 +9506,7 @@ const SECTIONS = [
 })();
 
 </script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"4edd5f8ec12a48cfa682ab8261b80a79","spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"4edd5f8ec12a48cfa682ab8261b80a79","spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"4edd5f8ec12a48cfa682ab8261b80a79","spa":2}' crossorigin="anonymous"></script>
 <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"4edd5f8ec12a48cfa682ab8261b80a79","spa":2}' crossorigin="anonymous"></script>

@@ -120,7 +120,7 @@ try{localStorage.setItem('shiro.farm.sync','https://script.google.com/macros/s/A
   }catch(e){}
 })();</script>
 <!-- しろう農園スケジュール管理アプリ v4.55 (2026-11-08 誤流入したテストデータ（山田農園・平良農園とその名簿・旧入力表・支払い済み等の行）を起動時に自動一掃) -->
-<meta name="application-version" content="6.26" />
+<meta name="application-version" content="6.48" />
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
 <meta name="theme-color" content="#D8E8CC" />
@@ -1679,6 +1679,7 @@ body{
     }).catch(function(){});
   }
   function syncPush(now){
+    if(window.__bkHold&&Date.now()<window.__bkHold)return;   /* v6.39: 復元直後は送信しない */
     if(!syncOn())return;
     if(syncBusy){syncPending=true;return;}
     clearTimeout(syncTimer);
@@ -1864,6 +1865,7 @@ body{
     if(openKey){buildRows();buildTasks();}
   }
   function syncPull(quiet){
+    if(window.__bkHold&&Date.now()<window.__bkHold)return;   /* v6.39: 復元直後は受信で上書きしない */
     if(!syncOn()){syncSt("URLが未設定です",false,true);return;}
     if(!quiet)syncSt("共有データを取得中…",true);
     fetchT(syncURL).then(function(r){return r.text();}).then(function(t){
@@ -2155,6 +2157,7 @@ body{
         <button class="adm-card" data-panel="product"><span class="adm-no">03</span><span class="adm-lb" style="font-size:17px;white-space:nowrap">製造製品管理</span><span class="adm-sub">製品の製造・在庫の記録</span></button>
         <button class="adm-card" data-panel="contract"><span class="adm-no">04</span><span class="adm-lb" style="font-size:17px;white-space:nowrap">農作業受託管理</span><span class="adm-sub">受託作業と報酬の記録</span></button>
         <button class="adm-card" data-panel="ec"><span class="adm-no">05</span><span class="adm-lb" style="font-size:17px;white-space:nowrap">通販データ管理</span><span class="adm-sub">ネット通販の注文・売上</span></button>
+        <button class="adm-card" data-panel="backup"><span class="adm-no">06</span><span class="adm-lb" style="font-size:17px;white-space:nowrap">バックアップ・復元</span><span class="adm-sub">分類ごとに書き出し・復元</span></button>
       </div></div>
       <script>(function(){document.addEventListener("click",function(e){var t=e.target;while(t&&t!==document.body){if(t.id==="hd-update"){e.preventDefault();try{var u=location.pathname+"?v="+Date.now();location.replace(u);}catch(err){location.reload(true);}return;}t=t.parentElement;}});})();</script>
       <button class="adm-home-back" id="adm-close2">カレンダーに戻る</button>
@@ -2589,7 +2592,8 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     "contract":{t:"農作業受託管理"},
     "contract-reg":{t:"依頼者登録と作業の登録"},
     "contract-pay":{t:"支払い確認"},
-    "ec":{t:"通販データ管理"}
+    "ec":{t:"通販データ管理"},
+    "backup":{t:"バックアップ・復元"}
   };
   var adm=document.getElementById("admin"),home=adm.querySelector(".adm-home"),panel=document.getElementById("adm-panel");
   var curPanel=null,curExtra="",navStack=[];
@@ -2629,6 +2633,13 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     document.getElementById("adm-ptitle").textContent=o.t;
     var body=document.getElementById("adm-pbody");
     body.innerHTML='';    var pbR=document.getElementById("adm-pback2");if(pbR)pbR.style.display="";   /* v4.81: 描画のたびに下部戻るを既定表示へ(非表示画面は改めて隠す) */
+    if(k==="backup"){   /* v6.39: 分類ごとのバックアップ・復元 */
+      var scrB=document.createElement("div");scrB.className="adm-screen";
+      body.appendChild(scrB);
+      buildBackupPanel(scrB);
+      panel.classList.add("on");panel.setAttribute("aria-hidden","false");
+      return;
+    }
     if(k==="ec"){   /* v5.75: 通販データ管理（新規） */
       var scrE=document.createElement("div");
       scrE.style.cssText="flex:1 1 auto;min-height:0;display:flex;flex-direction:column";
@@ -2908,6 +2919,347 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     panel.classList.add("on");panel.setAttribute("aria-hidden","false");
   }
   /* ---- 製造製品管理 / 農作業受託管理：入力・保存つき一覧画面 ---- */
+  /* ===== v6.40: バックアップ・復元（書き出し／復元／控えの3メニュー） ===== */
+  function buildBackupPanel(root){
+    var APP="しろう農園スケジュール管理表";
+    var VER="";
+    try{var m0=document.querySelector('meta[name="application-version"]');VER=m0?m0.getAttribute("content"):"";}catch(e){}
+    var CATS=[
+      {id:"farmer",short:"農家",lb:"農家マスタ",keys:["shiro.farm.farmers","shiro.farm.farmerdel","shiro.farm.farmerRecs","shiro.farm.recsTs"]},
+      {id:"kako",short:"加工名簿",lb:"加工用名簿",keys:["shiro.farm.aloeledger"]},
+      {id:"nama",short:"生葉名簿",lb:"生葉用名簿",keys:["shiro.farm.aloeledger.nama"]},
+      {id:"dest",short:"納入先",lb:"納入先",keys:["shiro.farm.destmst","shiro.farm.dest","shiro.farm.destlast","shiro.farm.namemap"]},
+      {id:"pay",short:"単価",lb:"単価・支払条件",keys:["shiro.farm.payunit","shiro.farm.payunit.nama","shiro.farm.payunit.last","shiro.farm.paydest","shiro.farm.payinfo","shiro.farm.payrng","shiro.farm.paywipe"]},
+      {id:"work",short:"受託",lb:"受託作業",keys:["shiro.farm.clients","shiro.farm.workitems","shiro.farm.workledger","shiro.farm.wcal","shiro.farm.wcalend","shiro.farm.wcalCopy","shiro.farm.wcalDel","shiro.farm.wpaid","shiro.farm.wpayunit","shiro.farm.wpaydate","shiro.farm.contract"]},
+      {id:"mat",short:"資材",lb:"資材在庫",keys:["shiro.farm.material","shiro.farm.material.raw","shiro.farm.material.unit","shiro.farm.material.divisor","shiro.farm.material.reorder","shiro.farm.material.reorderItem","shiro.farm.material.alert","shiro.farm.material.notified","shiro.farm.material.schema","shiro.farm.material.inlog"]},
+      {id:"prod",short:"製品",lb:"製品・収穫",keys:["shiro.farm.products","shiro.farm.product","shiro.farm.pcal","shiro.farm.ledger","shiro.farm.yld","shiro.farm.yldrng","shiro.farm.recentH","shiro.farm.recentD","shiro.farm.recentR","shiro.farm.recentDC","shiro.farm.hcal","shiro.farm.dcal","shiro.farm.hcalTs"]},
+      {id:"sales",short:"通販",lb:"通販・売上",keys:["shiro_farm_sales_v1","shiro.farm.ec","shiro.farm.deliveries","shiro.sales.monrange"]},
+      {id:"plan",short:"予定",lb:"予定・メモ",keys:["shiro.farm.sched","shiro.farm.tasks","shiro.farm.memo","shiro.farm.members","shiro.farm.name"]},
+      {id:"conf",short:"設定",lb:"設定（同期・表示期間）",keys:["shiro.farm.sync","shiro.sync.last","shiro.sync.ts"],prefix:["shiro.farm.awlperiod."]}
+    ];
+    var sel={};CATS.forEach(function(c){sel[c.id]=true;});
+    var pending=null,pendingName="";
+    function lsGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}
+    function lsSet(k,v){try{localStorage.setItem(k,v);return true;}catch(e){return false;}}
+    function pj(v){try{return JSON.parse(v);}catch(e){return v;}}
+    function catKeys(c){
+      var out=c.keys.slice();
+      if(c.prefix&&c.prefix.length){
+        try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);if(!k)continue;
+          for(var p=0;p<c.prefix.length;p++)if(k.indexOf(c.prefix[p])===0&&out.indexOf(k)<0)out.push(k);}}catch(e){}
+      }
+      return out;
+    }
+    function findCat(id){for(var i=0;i<CATS.length;i++)if(CATS[i].id===id)return CATS[i];return null;}
+    function desc(v){
+      if(v===null||v===undefined)return "なし";
+      var p=pj(v);
+      if(p instanceof Array){
+        var kg=0,has=false;
+        for(var i=0;i<p.length;i++){var r=p[i];if(r&&typeof r==="object"&&r.area!==undefined){kg+=(parseFloat(r.area)||0);has=true;}}
+        return p.length+"件"+(has?(" / "+Math.round(kg*100)/100+"kg"):"");
+      }
+      if(p&&typeof p==="object")return Object.keys(p).length+"項目";
+      var s=String(p);return s.length>14?(s.slice(0,14)+"…"):s;
+    }
+    function sizeOf(){
+      var n=0;CATS.forEach(function(c){if(!sel[c.id])return;catKeys(c).forEach(function(k){var v=lsGet(k);if(v!==null)n+=k.length+v.length;});});
+      return Math.round(n/1024*10)/10;
+    }
+    function sizeTxt(){var kb=sizeOf();return (kb<1?"1KB未満":(kb+"KB"));}
+    function fileTag(){   /* v6.42: 選んだ分類を短い名前でファイル名に（全部なら「全分類」） */
+      var list=[];
+      CATS.forEach(function(c){if(sel[c.id])list.push(c.short||c.lb);});
+      if(!list.length)return "未選択";
+      if(list.length===CATS.length)return "全分類";
+      var t=list.join("-");
+      return (t.length>28?(list.length+"分類"):t);
+    }
+    function stamp(){var d=new Date();function z(n){return ("0"+n).slice(-2);}
+      return d.getFullYear()+z(d.getMonth()+1)+z(d.getDate())+"-"+z(d.getHours())+z(d.getMinutes());}
+    function inFrame(){try{return window.self!==window.top;}catch(e){return true;}}
+    function mkUrl(text){   /* v6.41: 保存用URL（クリックで保存／右クリックで名前を付けて保存） */
+      try{return URL.createObjectURL(new Blob([text],{type:"application/json;charset=utf-8"}));}catch(e){return "";}
+    }
+    function tryAuto(url,name){   /* 自動保存を試す（ブロックされても検知できないため、下に手動ボタンを必ず出す） */
+      try{
+        var a=document.createElement("a");a.href=url;a.download=name;a.rel="noopener";
+        a.style.cssText="position:fixed;left:-9999px;top:0";
+        document.body.appendChild(a);a.click();
+        setTimeout(function(){try{if(a.parentNode)a.parentNode.removeChild(a);}catch(e){}},800);
+        return true;
+      }catch(e){return false;}
+    }
+    function esc(v){return esc2(v);}
+    var BTN='style="width:100%;min-height:42px;border:1px solid #A3C93F;border-radius:9px;background:#C6E86A;font:inherit;font-size:13px;font-weight:800;color:#2B3D06;cursor:pointer"';
+    var BTN2='style="width:100%;min-height:38px;border:1px solid #cfd8c8;border-radius:8px;background:#fff;font:inherit;font-size:12px;font-weight:800;color:#33502c;cursor:pointer"';
+    /* ---- 画面切り替え ---- */
+    var wrap=document.createElement("div");wrap.style.cssText="padding:0 2px 10px";root.appendChild(wrap);
+    function clear(){wrap.innerHTML="";}
+    function backToMenu(){
+      clear();
+      var h='<div class="scr-cap" style="font-size:13px;letter-spacing:0">バックアップ・復元<span class="ver-chip">v6.40</span></div>';
+      h+='<div class="adm-subwrap" style="margin-top:8px"><div class="adm-subgrid">'
+        +'<button class="adm-card" data-bkm="exp"><span class="adm-no">01</span><span class="adm-lb" style="font-size:16px;line-height:1.2">書き出し</span><span class="adm-sub">分類を選んでファイルに保存</span></button>'
+        +'<button class="adm-card" data-bkm="imp"><span class="adm-no">02</span><span class="adm-lb" style="font-size:16px;line-height:1.2">復元</span><span class="adm-sub">バックアップから戻す</span></button>'
+        +'<button class="adm-card" data-bkm="hist"><span class="adm-no">03</span><span class="adm-lb" style="font-size:16px;line-height:1.2">控え・履歴</span><span class="adm-sub">修正前の自動退避から戻す</span></button>'
+        +'</div></div>';
+      h+='<div style="font-size:11px;color:#6d7c66;line-height:1.7;margin-top:10px">端末（ブラウザ）ごとにデータは別です。機種変更・故障に備えて、ときどき「書き出し」でファイルを残してください。</div>';
+      wrap.innerHTML=h;
+    }
+    wrap.addEventListener("click",function(ev){
+      var b=ev.target.closest?ev.target.closest(".adm-card[data-bkm]"):null;
+      if(!b)return;
+      var v=b.getAttribute("data-bkm");
+      if(v==="exp")screenExport();
+      else if(v==="imp")screenImport();
+      else if(v==="hist")screenHistory();
+      else backToMenu();
+    });
+    /* ---- 01 書き出し ---- */
+    function screenExport(){
+      clear();
+      var h="";
+      h+='<button type="button" id="bkm-back" '+BTN2.replace("width:100%;","width:auto;padding:0 14px;")+'>← 戻る</button>';
+      h+='<div class="scr-cap" style="font-size:13px;letter-spacing:0;margin-top:8px">書き出し（エクスポート）</div>';
+      h+='<div style="font-size:11.5px;color:#4d5b46;line-height:1.7;margin:2px 0 8px">残したい分類にチェックを入れてください。</div>';
+      h+='<div id="bk-cats" style="display:grid;grid-template-columns:1fr 1fr;gap:5px 8px;border:1px solid var(--line);border-radius:10px;padding:8px;background:rgba(255,255,255,.6)">';
+      CATS.forEach(function(c){
+        h+='<label style="display:flex;align-items:center;gap:6px;font-size:12px;line-height:1.5;cursor:pointer"><input type="checkbox" data-cat="'+c.id+'"'+(sel[c.id]?" checked":"")+' style="width:16px;height:16px;flex:0 0 auto"><span style="flex:1 1 auto;min-width:0">'+esc(c.lb)+' <span style="font-size:10.5px;color:#7c8a73" id="bk-cnt-'+c.id+'"></span></span></label>';
+      });
+      h+='</div>';
+      h+='<div style="display:flex;gap:6px;margin:8px 0 4px"><button type="button" id="bk-all" '+BTN2.replace("width:100%;","flex:1;")+'>すべて選択</button><button type="button" id="bk-none" '+BTN2.replace("width:100%;","flex:1;")+'>すべて解除</button></div>';
+      h+='<div id="bk-size" style="font-size:11px;color:#5b6b52;text-align:right;margin-bottom:8px"></div>';
+      h+='<button type="button" id="bk-exp" '+BTN+'>選んだ分類を書き出す</button>';
+      h+='<div id="bk-exp-msg" style="font-size:11.5px;color:#2f6b2a;line-height:1.6;margin-top:6px"></div>';
+      h+='<details id="bk-copy" style="margin-top:6px"><summary style="cursor:pointer;font-size:11px;color:#5b6b52">中身を表示（コピー用）</summary><textarea id="bk-ta" readonly style="width:100%;height:110px;margin-top:4px;font-family:monospace;font-size:10px;border:1px solid #cfd8c8;border-radius:6px;padding:5px;box-sizing:border-box"></textarea><button type="button" id="bk-cp" '+BTN2.replace("width:100%;","width:auto;padding:0 12px;margin-top:4px;min-height:32px;")+'>全文をコピー</button></details>';
+      wrap.innerHTML=h;
+      var ta=wrap.querySelector("#bk-ta"),msgExp=wrap.querySelector("#bk-exp-msg"),sizeEl=wrap.querySelector("#bk-size");
+      function refresh(){
+        CATS.forEach(function(c){
+          var el=wrap.querySelector("#bk-cnt-"+c.id);if(!el)return;
+          var ks=catKeys(c),n=0;
+          for(var i=0;i<ks.length;i++)if(lsGet(ks[i])!==null)n++;
+          el.textContent="("+n+"項目)";
+        });
+        sizeEl.textContent="目安 "+sizeTxt();
+      }
+      refresh();
+      wrap.querySelector("#bk-all").addEventListener("click",function(){
+        CATS.forEach(function(c){sel[c.id]=true;});
+        var bs=wrap.querySelectorAll("input[data-cat]");for(var i=0;i<bs.length;i++)bs[i].checked=true;refresh();});
+      wrap.querySelector("#bk-none").addEventListener("click",function(){
+        CATS.forEach(function(c){sel[c.id]=false;});
+        var bs=wrap.querySelectorAll("input[data-cat]");for(var i=0;i<bs.length;i++)bs[i].checked=false;refresh();});
+      wrap.querySelector("#bk-cats").addEventListener("change",function(ev){
+        var t=ev.target;if(!t||!t.getAttribute)return;
+        var id=t.getAttribute("data-cat");if(!id)return;
+        sel[id]=!!t.checked;sizeEl.textContent="目安 "+sizeTxt();
+      });
+      wrap.querySelector("#bk-exp").addEventListener("click",function(){
+        var cats={};
+        CATS.forEach(function(c){
+          if(!sel[c.id])return;
+          var d={},ks=catKeys(c);
+          for(var i=0;i<ks.length;i++){var v=lsGet(ks[i]);if(v!==null)d[ks[i]]=v;}
+          cats[c.id]={lb:c.lb,data:d};
+        });
+        var ids=Object.keys(cats);
+        if(!ids.length){msgExp.style.color="#b3261e";msgExp.textContent="分類を1つ以上選んでください。";return;}
+        var payload={app:APP,fmt:"shiro-farm-backup",ver:VER,exportedAt:new Date().toISOString(),cats:cats};
+        var text=JSON.stringify(payload,null,1);
+        var tag=fileTag();                       /* v6.42: 分類をファイル名に入れる */
+        var nm="しろう農園_"+tag+"_"+stamp()+".json";
+        ta.value=text;
+        var url=mkUrl(text);
+        if(url)tryAuto(url,nm);
+        var kb=Math.round(text.length/1024);   /* v6.43: 説明文・別タブ・コピー用は削除（保存結果だけ表示） */
+        msgExp.style.color="#33502c";
+        msgExp.innerHTML='<div style="font-weight:800;margin-bottom:3px">保存を開始しました</div>'
+          +'<div style="font-size:11px;word-break:break-all">'+esc(nm)+'</div>'
+          +'<div style="font-size:10.5px;color:#5b6b52">'+ids.length+'分類 / '+(kb<1?1:kb)+'KB</div>'
+          +(url?('<a id="bk-save" href="'+url+'" download="'+esc(nm)+'" style="margin-top:7px;min-height:40px;display:flex;align-items:center;justify-content:center;border:1px solid #A3C93F;border-radius:9px;background:#C6E86A;color:#2B3D06;font-size:12.5px;font-weight:800;text-decoration:none">バックアップを保存</a>'):'');
+      });
+      wrap.querySelector("#bk-cp").addEventListener("click",function(){
+        if(!ta.value){alert("先に「選んだ分類を書き出す」を押してください。");return;}
+        try{ta.select();ta.setSelectionRange(0,ta.value.length);document.execCommand("copy");alert("コピーしました。");}
+        catch(e){alert("コピーできませんでした。長押しで選択してコピーしてください。");}
+      });
+      wrap.querySelector("#bkm-back").addEventListener("click",backToMenu);
+    }
+    /* ---- 02 復元 ---- */
+    function screenImport(){
+      clear();
+      var h="";
+      h+='<button type="button" id="bkm-back" '+BTN2.replace("width:100%;","width:auto;padding:0 14px;")+'>← 戻る</button>';
+      h+='<div class="scr-cap" style="font-size:13px;letter-spacing:0;margin-top:8px">復元（インポート）</div>';
+      h+='<div style="font-size:11.5px;color:#4d5b46;line-height:1.7;margin:2px 0 8px">書き出したJSONファイルを選ぶと、この端末の現在の件数と比べて表示します。</div>';
+      h+='<input type="file" id="bk-file" accept=".json,application/json" style="width:100%;font-size:11.5px;padding:6px;border:1px dashed #b9c6b1;border-radius:8px;background:#fff;box-sizing:border-box">';
+      h+='<div id="bk-prev" style="margin-top:8px"></div>';
+      h+='<div id="bk-mode" style="display:none;margin-top:10px">'
+        +'<div style="font-size:11.5px;font-weight:800;color:#3f4b3a;margin-bottom:4px">戻し方</div>'
+        +'<label style="display:flex;gap:7px;align-items:flex-start;font-size:12px;line-height:1.6;padding:6px 0"><input type="radio" name="bkm" value="replace" checked style="width:16px;height:16px;margin-top:1px"><span><b>置き換える</b><br><span style="font-size:10.5px;color:#6d7c66">選んだ分類の中身を、バックアップの内容に置き換えます（推奨）</span></span></label>'
+        +'<label style="display:flex;gap:7px;align-items:flex-start;font-size:12px;line-height:1.6;padding:6px 0"><input type="radio" name="bkm" value="fill" style="width:16px;height:16px;margin-top:1px"><span><b>空いている所だけ入れる</b><br><span style="font-size:10.5px;color:#6d7c66">この端末で空の分類だけ補充します（今あるデータは消しません）</span></span></label>'
+        +'</div>';
+      h+='<button type="button" id="bk-run" disabled style="width:100%;min-height:42px;margin-top:10px;border:1px solid #b4542e;border-radius:9px;background:#fff;font:inherit;font-size:13px;font-weight:800;color:#8a3b1e;cursor:pointer;opacity:.45">復元する</button>';
+      h+='<div id="bk-msg" style="font-size:11.5px;line-height:1.7;margin-top:6px"></div>';
+      wrap.innerHTML=h;
+      var prev=wrap.querySelector("#bk-prev"),runBtn=wrap.querySelector("#bk-run"),msg=wrap.querySelector("#bk-msg"),modeBox=wrap.querySelector("#bk-mode");
+      wrap.querySelector("#bkm-back").addEventListener("click",backToMenu);
+      function showPreview(p){
+        var ids=Object.keys((p.cats)||{});
+        if(!ids.length){prev.innerHTML='<div style="font-size:11.5px;color:#b3261e">復元できる分類が入っていません。</div>';return;}
+        var h2='<div style="font-size:11px;color:#5b6b52;margin-bottom:4px">書き出し日時：'+esc(p.exportedAt||"?")+'（版 '+esc(p.ver||"?")+'）</div>';
+        h2+='<div style="border:1px solid var(--line);border-radius:9px;overflow:hidden">';
+        h2+='<div style="display:grid;grid-template-columns:1.05fr 1fr 1fr;font-size:10.5px;background:#eef2ea;padding:4px 6px;font-weight:800;color:#3f4b3a"><span>分類</span><span>この端末</span><span>バックアップ</span></div>';
+        ids.forEach(function(id){
+          var c=findCat(id),lb=(p.cats[id]&&p.cats[id].lb)||(c?c.lb:id);
+          var d=(p.cats[id]&&p.cats[id].data)||{};
+          var keys=Object.keys(d),cur="—",bak="—";
+          if(keys.length){
+            var k0=keys.filter(function(k){return /aloeledger/.test(k)&&!/nama/.test(k);})[0]
+                 ||keys.filter(function(k){return /(farmers|destmst|workledger|material|ledger|sales)/.test(k);})[0]||keys[0];
+            cur=desc(lsGet(k0));bak=desc(d[k0]);
+          }
+          h2+='<div style="display:grid;grid-template-columns:1.05fr 1fr 1fr;font-size:11px;padding:4px 6px;border-top:1px solid var(--line);line-height:1.5"><span style="font-weight:700;color:#33502c">'+esc(lb)+'</span><span>'+esc(cur)+'</span><span style="color:#8a3b1e">'+esc(bak)+'</span></div>';
+        });
+        h2+='</div>';
+        prev.innerHTML=h2;
+      }
+      wrap.querySelector("#bk-file").addEventListener("change",function(){
+        var f=this.files&&this.files[0];
+        if(!f){pending=null;runBtn.disabled=true;runBtn.style.opacity=".45";modeBox.style.display="none";return;}
+        pendingName=f.name||"";
+        var rd=new FileReader();
+        rd.onload=function(){
+          var p=null;try{p=JSON.parse(String(rd.result));}catch(e){p=null;}
+          if(!p||p.fmt!=="shiro-farm-backup"||!p.cats){
+            prev.innerHTML='<div style="font-size:11.5px;color:#b3261e">このアプリのバックアップファイルではありません。</div>';
+            pending=null;runBtn.disabled=true;runBtn.style.opacity=".45";modeBox.style.display="none";return;}
+          pending=p;showPreview(p);
+          runBtn.disabled=false;runBtn.style.opacity="1";runBtn.textContent="復元する";modeBox.style.display="";
+          msg.textContent="";
+        };
+        rd.readAsText(f,"utf-8");
+      });
+      runBtn.addEventListener("click",function(){
+        if(!pending)return;
+        var ids=Object.keys(pending.cats||{});
+        if(!ids.length)return;
+        var mode="replace";
+        var rr=wrap.querySelector('input[name="bkm"]:checked');if(rr)mode=rr.value;
+        var lbls=ids.map(function(id){var c=findCat(id);return (pending.cats[id].lb||(c?c.lb:id));}).join("・");
+        if(!window.confirm((mode==="replace"?"次の分類を置き換えます。":"次の分類のうち空いている所だけ入れます。")+"\n\n"+lbls+"\n\n現在のデータは「.pre_restore」に退避します。よろしいですか？"))return;
+        var saved=0;
+        ids.forEach(function(id){
+          var c=findCat(id);if(!c)return;
+          catKeys(c).forEach(function(k){var v=lsGet(k);if(v!==null){if(lsSet(k+".pre_restore",v))saved++;}});
+        });
+        var n=0,skip=0,fail=0,bakN=0,mirN=0;
+        ids.forEach(function(id){
+          var d=(pending.cats[id]&&pending.cats[id].data)||{};
+          Object.keys(d).forEach(function(k){
+            if(mode==="fill"){
+              var cur=lsGet(k);
+              if(cur!==null&&cur!==""&&cur!=="[]"&&cur!=="{}"){skip++;return;}
+            }
+            if(!lsSet(k,d[k])){fail++;return;}
+            n++;
+            if(lsGet(k+".bak")!==null&&lsSet(k+".bak",d[k]))bakN++;
+            if(lsGet("shiroM."+k)!==null&&lsSet("shiroM."+k,d[k]))mirN++;
+          });
+        });
+        try{
+          var rv=lsGet("shiro.farm.farmerRecs");
+          if(rv){var o=pj(rv);
+            if(o&&typeof o==="object"&&!(o instanceof Array)){
+              var ts=pj(lsGet("shiro.farm.recsTs")||"{}")||{},now=Date.now(),c2=false;
+              Object.keys(o).forEach(function(nm){ts[nm]=now;c2=true;});
+              if(c2){lsSet("shiro.farm.recsTs",JSON.stringify(ts));lsSet("shiro.farm.recsTs.bak",JSON.stringify(ts));}
+            }}
+        }catch(e){}
+        window.__bkHold=Date.now()+300000;
+        var chk="";
+        ids.forEach(function(id){
+          var c=findCat(id),d=(pending.cats[id]&&pending.cats[id].data)||{};
+          var ks=Object.keys(d);if(!ks.length)return;
+          var k0=ks.filter(function(k){return /aloeledger/.test(k)&&!/nama/.test(k);})[0]||ks[0];
+          var now=desc(lsGet(k0)),want=desc(d[k0]),ok=(now===want);
+          chk+='<div style="font-size:11px;line-height:1.6;color:'+(ok?"#2f6b2a":"#8a6a12")+'">'+(ok?"✓":"•")+' '+esc(c?c.lb:id)+'：'+esc(now)+(mode==="replace"?('（バックアップ '+esc(want)+'）'):'')+'</div>';
+        });
+        msg.innerHTML='<div style="font-weight:800;color:#2f6b2a;margin-bottom:3px">'+n+'項目を戻しました'+(skip?('（空きでない '+skip+'項目はそのまま）'):'')+(fail?('（'+fail+'項目は保存できませんでした）'):'')+'</div>'
+          +'<div style="font-size:10.5px;color:#6d7c66;line-height:1.6;margin-bottom:5px">退避 '+saved+'項目（.pre_restore）／控えの更新 '+bakN+'件／端末ミラー '+mirN+'件</div>'
+          +chk
+          +'<div style="font-size:10.5px;color:#8a6a12;line-height:1.6;margin-top:6px">同期を5分間止めています。他の端末へ反映するときは再開してから「同期」を押してください。</div>'
+          +'<button type="button" id="bk-resume" '+BTN2.replace("width:100%;","width:auto;padding:0 12px;min-height:34px;margin-top:5px;")+'>同期を今すぐ再開</button>';
+        var rb=wrap.querySelector("#bk-resume");
+        if(rb)rb.addEventListener("click",function(){window.__bkHold=0;rb.textContent="再開しました";rb.disabled=true;rb.style.opacity=".6";});
+        pending=null;runBtn.disabled=true;runBtn.style.opacity=".45";
+        try{wrap.querySelector("#bk-file").value="";}catch(e){}
+      });
+    }
+    /* ---- 03 控え・履歴 ---- */
+    function screenHistory(){
+      clear();
+      var h="";
+      h+='<button type="button" id="bkm-back" '+BTN2.replace("width:100%;","width:auto;padding:0 14px;")+'>← 戻る</button>';
+      h+='<div class="scr-cap" style="font-size:13px;letter-spacing:0;margin-top:8px">控え・履歴</div>';
+      h+='<div style="font-size:11.5px;color:#4d5b46;line-height:1.7;margin:2px 0 8px">修正や復元の直前に自動で取った控えです。ここから1つだけ戻せます。</div>';
+      h+='<div id="bk-hist"></div>';
+      wrap.innerHTML=h;
+      wrap.querySelector("#bkm-back").addEventListener("click",backToMenu);
+      function render(){
+        var box=wrap.querySelector("#bk-hist");
+        var groups={},order=[];
+        try{
+          for(var i=0;i<localStorage.length;i++){
+            var k=localStorage.key(i);if(!k)continue;
+            var suf="",base="";
+            if(/\.pre_restore$/.test(k)){suf=".pre_restore";base=k.slice(0,-12);}
+            else if(/\.pre638$/.test(k)){suf=".pre638";base=k.slice(0,-7);}
+            else continue;
+            if(!groups[base]){groups[base]={base:base,items:[]};order.push(base);}
+            groups[base].items.push({key:k,suf:suf,v:lsGet(k)});
+          }
+        }catch(e){}
+        if(!order.length){box.innerHTML='<div style="font-size:12px;color:#6d7c66;padding:8px 2px">控えはまだありません（修正・復元を実行すると自動で作られます）。</div>';return;}
+        order.sort();
+        var hh="";
+        order.forEach(function(b){
+          var c=null;
+          CATS.forEach(function(x){if(!c&&x.keys.indexOf(b)>=0)c=x;});
+          if(!c)CATS.forEach(function(x){if(!c&&x.prefix)for(var p=0;p<x.prefix.length;p++)if(b.indexOf(x.prefix[p])===0)c=x;});
+          var label=(c?c.lb:"その他")+"／"+b.replace("shiro.farm.","");
+          hh+='<div style="border:1px solid var(--line);border-radius:10px;padding:8px;margin-bottom:6px;background:#fff">';
+          hh+='<div style="font-size:12px;font-weight:800;color:#33502c;word-break:break-all">'+esc(label)+'</div>';
+          groups[b].items.forEach(function(it){
+            hh+='<div style="display:flex;align-items:center;gap:8px;margin-top:4px">';
+            hh+='<span style="flex:1 1 auto;font-size:11px;color:#5b6b52;line-height:1.5">'+esc(it.suf.replace(".",""))+'：'+esc(desc(it.v))+'</span>';
+            hh+='<button type="button" class="bk-undo" data-k="'+esc(it.key)+'" data-b="'+esc(b)+'" '+BTN2.replace("width:100%;","width:auto;padding:0 12px;min-height:32px;flex:0 0 auto;font-size:11px;")+'>この控えに戻す</button>';
+            hh+='</div>';
+          });
+          hh+='</div>';
+        });
+        box.innerHTML=hh;
+      }
+      render();
+      wrap.querySelector("#bk-hist").addEventListener("click",function(ev){
+        var b=ev.target.closest?ev.target.closest(".bk-undo"):null;
+        if(!b)return;
+        var k=b.getAttribute("data-k"),base=b.getAttribute("data-b"),v=lsGet(k);
+        if(v===null)return;
+        if(!window.confirm("この項目を控えの内容に戻します。\n\n"+k+"\n\n今の内容は "+base+".before_undo に退避します。"))return;
+        lsSet(base+".before_undo",lsGet(base)||"");
+        if(!lsSet(base,v)){alert("戻せませんでした（保存容量が足りない可能性があります）。");return;}
+        if(lsGet(base+".bak")!==null)lsSet(base+".bak",v);
+        if(lsGet("shiroM."+base)!==null)lsSet("shiroM."+base,v);
+        window.__bkHold=Date.now()+300000;
+        alert("戻しました。\n名簿・請求書などを開き直してご確認ください。\n（同期を5分間止めています）");
+        render();
+      });
+    }
+    backToMenu();
+  }
   function buildSheet(root,key,title,fields){
     var rows=(key==="shiro.farm.material")?matRows():rdJSON2(key);   /* v5.31: 資材は新スキーマで読む */
     if(!(rows instanceof Array))rows=[];
@@ -4608,14 +4960,12 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
         selN.style.width="100%";selN.style.minWidth="150px";selN.style.maxWidth="240px";
         var curMap=((mode==="ledger")?destMapL:(window.__destMapFresh?window.__destMapFresh():destMap));
         var cur=curMap[nm2+"|"+d2.y+"-"+d2.m+"-"+d2.d]||"";
-        if(!cur&&nm2){
-          var dl0=destLastOf(nm2);
-          if(dl0){cur=dl0;curMap[nm2+"|"+d2.y+"-"+d2.m+"-"+d2.d]=dl0;destNeedSave=true;if(window.__pendingAssign)window.__pendingAssign.push([nm2,d2.y+"-"+d2.m+"-"+d2.d,dl0]);}
-        }
+        /* v6.36: 前回の納入先を勝手に埋めて保存しない（本人が選んだときだけ保存する） */
         var opts='<option value="">— 選択 —</option>';
         for(var m5=0;m5<destMst.length;m5++){if(destMst[m5]===cur){opts+='<option value="'+esc2(destMst[m5])+'" selected>'+esc2(destMst[m5])+'</option>';}else{opts+='<option value="'+esc2(destMst[m5])+'">'+esc2(destMst[m5])+'</option>';}}
         if(cur&&destMst.indexOf(cur)<0)opts+='<option value="'+esc2(cur)+'" selected>'+esc2(cur)+'</option>';   /* 過去に自由入力した値も選択肢に残す */
         selN.innerHTML=opts;
+        if(!cur)selN.style.background="#fff6e5";   /* v6.36: 納入先が未登録の行を目立たせる */
         selN.setAttribute("data-n",nm2);selN.setAttribute("data-y",d2.y+"-"+d2.m+"-"+d2.d);
         tdN.appendChild(selN);row.appendChild(tdN);}
         }else{
@@ -5215,7 +5565,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     function buildPayContent(root){
     var ym=payMonth(),UNIT=100;
     var ttl=document.createElement("div");ttl.className="scr-cap";ttl.style.fontSize="13px";ttl.style.letterSpacing="0";
-    ttl.innerHTML='支払い確認（月別・全農家）<span class=\'ver-chip\'>v4.67</span>';
+    ttl.innerHTML='支払い確認（月別・全農家）<span class=\'ver-chip\'>v4.69</span>';
     root.appendChild(ttl);
     var note=document.createElement("div");note.className="scr-cap";note.style.fontSize="12px";note.style.letterSpacing="0";
     note.textContent="発注・納品管理の名簿（加工用・生葉用）と納品受注カレンダーに登録された納品量 × それぞれの単価（下の欄で一括変更できます）";
@@ -5254,6 +5604,262 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       render();
     });
     root.appendChild(ubar2);
+    /* v5.78: さんご農園請求書（請求先=さんご農園／納入先=ｺｰﾗﾙｺﾐｭﾆｹｰｼｮﾝｽﾞ／発行=しろう農園／加工用） */
+    (function(){
+      var css=document.createElement("style");css.id="sango-css";
+      css.textContent=[
+        "#sango-inv{position:fixed;inset:0;z-index:99994;background:rgba(25,35,25,.5);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:14px 10px 26px}",
+        "#sango-inv .san-card{position:relative;background:#fff;border-radius:8px;max-width:700px;width:100%;padding:20px 22px 16px;box-shadow:0 12px 34px rgba(0,0,0,.28);color:#1a1a1a;font-family:'Hiragino Mincho ProN','Yu Mincho',YuMincho,'MS PMincho',serif;font-size:12.5px;margin:auto 0}",
+        "#sango-inv .san-title{font-size:17px;font-weight:700;letter-spacing:.14em;text-align:center;margin:0 0 2px}",
+        "#sango-inv .san-sub{text-align:center;font-size:11px;color:#555;letter-spacing:.08em;margin-bottom:12px}",
+        "#sango-inv .san-head{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;flex-wrap:wrap;margin:2px 0 12px}",
+        "#sango-inv .san-issuer{font-size:11px;line-height:1.75;text-align:right}",
+        "#sango-inv .san-meta{display:none}",
+        "#sango-inv .san-meta b{font-weight:700}",
+        "#sango-inv .san-to{font-size:16.5px;font-weight:700;letter-spacing:.06em;margin:0 0 9px 38px}",
+        "#sango-inv .san-amt{display:inline-block;font-size:15.5px;font-weight:700;margin:2px 0 10px 38px;letter-spacing:.04em;border-bottom:1px solid #1a1a1a;padding-bottom:3px;line-height:1.35}",
+        "#sango-inv table.san-tbl{width:100%;border-collapse:collapse;border-spacing:0;font-size:11.5px;table-layout:fixed;border:1.5px solid #1f1f1f !important;border-radius:0;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}",
+        "#sango-inv table.san-tbl th,#sango-inv table.san-tbl td{border:1px solid #1f1f1f !important;padding:5px 5px;vertical-align:middle;word-break:break-all;background-clip:padding-box}",
+        "#sango-inv table.san-tbl tr:last-child td{border-bottom:1px solid #1f1f1f !important}",
+        "#sango-inv table.san-tbl th{background:#f2f2ee;text-align:center;font-weight:600;white-space:nowrap}",
+        "#sango-inv table.san-tbl td.num{text-align:right;white-space:nowrap}",
+        "#sango-inv table.san-tbl td.ctr{text-align:center;white-space:nowrap}",
+        "#sango-inv table.san-tbl td.nm{white-space:normal;word-break:break-all;line-height:1.45}",
+        "#sango-inv table.san-tbl tr.tot td{font-weight:700;background:#fbfdf9}",
+        "#sango-inv .san-note{font-size:10.5px;color:#444;line-height:1.7;margin-top:8px}",
+        "#sango-inv .san-x{position:absolute;top:8px;right:8px;width:32px;height:32px;border:1px solid #ccc;border-radius:8px;background:#fafafa;color:#555;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit;line-height:1}",
+        "#sango-inv .san-acts{display:flex;gap:8px;margin-top:14px}",
+        "#sango-inv .san-acts button{flex:1 1 0;min-height:46px;padding:10px 6px;border:none;border-radius:8px;font-size:12.5px;font-weight:700;cursor:pointer;font-family:inherit;touch-action:manipulation;-webkit-tap-highlight-color:transparent}",
+        "#sango-inv .san-print{background:#33502c;color:#fff}",
+        "#sango-inv .san-close{background:#ecece6;color:#33502c}",
+        "#sango-inv .san-nav{display:flex;align-items:center;justify-content:center;gap:10px;margin:0 0 10px}",
+        "#sango-inv .san-nav button{width:34px;height:34px;border:1px solid #c9c9c1;background:#fff;border-radius:999px;font-size:16px;font-weight:700;color:#33502c;cursor:pointer;font-family:inherit}",
+        "#sango-inv .san-nav span{font-size:13px;font-weight:700;min-width:104px;text-align:center}",
+        "body.sango-printing > *:not(#sango-inv){display:none !important}",
+        "body.sango-printing #sango-inv{position:static !important;inset:auto !important;display:block !important;background:#fff !important;padding:0 !important;overflow:visible !important}",
+        "body.sango-printing #sango-inv .san-card{max-width:100% !important;width:100% !important;margin:0 !important;box-shadow:none !important;border-radius:0 !important;padding:0 !important}",
+        "body.sango-printing #sango-inv .san-acts,body.sango-printing #sango-inv .san-x,body.sango-printing #sango-inv .san-nav{display:none !important}",
+        "body.sango-printing #sango-inv table.san-tbl{border:1.5px solid #000 !important;border-collapse:collapse !important}",
+        "body.sango-printing #sango-inv table.san-tbl th,body.sango-printing #sango-inv table.san-tbl td{border:1px solid #000 !important}",
+        "body.sango-printing #sango-inv table.san-tbl th{background:#f2f2ee !important;-webkit-print-color-adjust:exact;print-color-adjust:exact}",
+        "@media print{@page{size:A4;margin:14mm}}"
+      ].join("");
+      (document.head||document.documentElement).appendChild(css);
+
+      var sbtn=document.createElement("button");sbtn.type="button";sbtn.id="sango-inv-btn";
+      sbtn.textContent="さんご農園請求書";
+      sbtn.style.cssText="display:inline-flex;align-items:center;justify-content:center;gap:6px;margin:0 0 10px;padding:9px 14px;border:1px solid #A3C93F;border-radius:10px;background:#C6E86A;color:#2B3D06;font-size:12.5px;font-weight:800;cursor:pointer;font-family:inherit;-webkit-tap-highlight-color:transparent";
+      sbtn.addEventListener("click",function(){openSango();});
+      root.appendChild(sbtn);
+
+      function nz(s){   /* v5.75: 半角カナ・全角英数・空白の表記ゆれを吸収 */
+        s=String(s==null?"":s);
+        try{ if(s.normalize) s=s.normalize("NFKC"); }catch(e){}
+        s=s.replace(/[\s\u3000]/g,"");
+        s=s.replace(/[Ａ-Ｚａ-ｚ０-９]/g,function(c){return String.fromCharCode(c.charCodeAt(0)-0xFEE0);});
+        return s.toLowerCase();}
+      function isCoral(v){   /* v5.74: 納入先はｺｰﾗﾙｺﾐｭﾆｹｰｼｮﾝｽﾞ（請求先はさんご農園） */
+        var x=nz(v);if(!x)return false;
+        return x.indexOf("コーラルコミュニケーションズ")>=0||x.indexOf("コーラルコミユニケーションズ")>=0
+          ||x.indexOf("コーラル")>=0||x.indexOf("coral")>=0;
+      }
+      function destOfRow(r){
+        var ds="";
+        try{
+          var pp=String(r.en||r.ap||"").split("-");
+          if(pp.length===3){
+            var dm=(window.__destMapFresh?window.__destMapFresh():{});
+            ds=dm[String(r.name)+"|"+(+pp[0])+"-"+(+pp[1]-1)+"-"+(+pp[2])]||"";
+          }
+        }catch(e){ds="";}
+        if(!ds){try{if(typeof destLastOf==="function")ds=destLastOf(r.name)||"";}catch(e2){}}
+        return ds||"";
+      }
+      /* v6.45: NOUIN（見出し下の納入先表示）は廃止 */
+      function openSango(){
+        var old=document.getElementById("sango-inv");if(old&&old.parentNode)old.parentNode.removeChild(old);
+        var sm=payMonth(), sy=sm.y, sM=sm.m;
+        var ov=document.createElement("div");ov.id="sango-inv";
+        var card=document.createElement("div");card.className="san-card";
+        ov.appendChild(card);
+        card.innerHTML='<button type="button" class="san-x" aria-label="閉じる">×</button>'
+          +'<div class="san-title">請求書</div>'
+          +'<div class="san-sub">加工用アロエの納品明細</div>'
+          +'<div class="san-nav"><button type="button" id="san-prev">‹</button><span id="san-ml"></span><button type="button" id="san-next">›</button></div>'
+          +'<div class="san-head"><div><div class="san-to" id="san-tom"></div><div class="san-amt" id="san-amt"></div></div><div class="san-issuer" id="san-issuer"></div></div>'
+          +'<div id="san-body"></div>'
+          +'<div class="san-note" id="san-note"></div>'
+          +'<div class="san-acts"><button type="button" class="san-print" id="san-print">印刷</button><button type="button" class="san-close" id="san-close">閉じる</button></div>';
+        card.querySelector("#san-issuer").innerHTML="<b>発行</b>：しろう農園株式会社<br>〒906-0012 沖縄県宮古島市宮国177-2<br>TEL 0980-76-3546";
+        document.body.appendChild(ov);
+        var ml=card.querySelector("#san-ml"), body=card.querySelector("#san-body"), note=card.querySelector("#san-note"), amtEl=card.querySelector("#san-amt"), tomEl=card.querySelector("#san-tom");
+
+                        function collect(){   /* v6.37: 農家名の欄が納入先名になっている行を検出して農家名に戻す */
+          var out=[],nl=rdJSON("shiro.farm.aloeledger");
+          if(!(nl instanceof Array))nl=[];
+          var unit=(typeof payUnitFor==="function")?payUnitFor(sy,sM):0;
+          var fl=[],reg={};
+          try{ var fl0=(window.__farmersRef?window.__farmersRef():[]); if(fl0 instanceof Array)fl=fl0; }catch(e){}
+          fl.forEach(function(n){var t=String(n==null?"":n).trim();if(t)reg[nz(t)]=t;});
+          var dm=(window.__destMapFresh?window.__destMapFresh():{})||{};
+          var destSet={};
+          try{ var dl=(window.__destMstRef?window.__destMstRef():[]); if(dl instanceof Array)dl.forEach(function(v){var k=nz(v);if(k)destSet[k]=1;}); }catch(e){}
+          for(var dk0 in dm){var v0=dm[dk0];var k0=nz(v0);if(k0)destSet[k0]=1;}
+          var nmap=rdJSON("shiro.farm.namemap");
+          if(!nmap||typeof nmap!=="object"||nmap instanceof Array)nmap={};
+          /* 日付ごとの「納入先→農家名」索引（表記ゆれは nz で吸収） */
+          var byDate={};
+          for(var dk1 in dm){
+            var p1=String(dk1).split("|");if(p1.length<2)continue;
+            var nm1=p1[0],dv1=dm[dk1];
+            if(!nm1||!dv1)continue;
+            var d1=String(p1[1]).split("-");if(d1.length!==3)continue;
+            var yy1=+d1[0],dd1=+d1[2];if(!(yy1>0)||!(dd1>0))continue;
+            var kk1=yy1+"-"+(+d1[1])+"-"+dd1;
+            var sk1=nz(dv1);
+            byDate[kk1]=byDate[kk1]||{};
+            byDate[kk1][sk1]=byDate[kk1][sk1]||[];
+            if(byDate[kk1][sk1].indexOf(nm1)<0)byDate[kk1][sk1].push(nm1);
+          }
+          var g={},ord=[];
+          nl.forEach(function(r){
+            if(!r||!r.name)return;
+            var pp=String(r.en||r.ap||"").split("-");if(pp.length!==3)return;
+            if(+pp[0]!==sy||(+pp[1]-1)!==sM)return;
+            var q=parseFloat(r.area)||0;if(!(q>0))return;
+            var raw=String(r.name).replace(/^[\s\u3000]+|[\s\u3000]+$/g,"");if(!raw)return;
+            var d=+pp[2],dk=sy+"-"+sM+"-"+d;
+            var nm=raw,amb=false,fix=false,nk=nz(raw);
+            if(destSet[nk]){                          /* 農家名の欄が納入先名になっている */
+              var key=nk+"|"+dk;
+              if(nmap[key]&&reg[nz(nmap[key])]){nm=reg[nz(nmap[key])];fix=true;}
+              else{
+                var cand=(byDate[dk]&&byDate[dk][nk])?byDate[dk][nk]:[];
+                if(cand.length===1&&reg[nz(cand[0])]){nm=reg[nz(cand[0])];fix=true;}
+                else{amb=true;}                       /* 自動で決められない行は、その場で選んでもらう */
+              }
+            }
+            var ds=dm[raw+"|"+dk]||dm[String(r.name)+"|"+dk]||"";
+            if(!ds&&nm!==raw)ds=dm[nm+"|"+dk]||"";
+            var und=!ds;
+            if(!und&&!isCoral(ds))return;
+            var gk=(amb?raw:nm)+"|"+d;
+            if(!g[gk]){g[gk]={nm:nm,d:d,kg:0,dest:ds,und:und,amb:amb,fix:fix,raw:raw,unreg:(!amb&&!reg[nz(nm)])};ord.push(gk);}
+            g[gk].kg+=q;
+          });
+          ord.forEach(function(gk){out.push(g[gk]);});
+          out.sort(function(a,b){
+            if(a.d!==b.d)return a.d-b.d;
+            return a.nm.localeCompare(b.nm,"ja");
+          });
+          return {rows:out,unit:unit,farmers:fl};
+        }
+function draw(){
+          ml.textContent=sy+"年 "+(sM+1)+"月";
+          var d=collect(),rows=d.rows,unit=d.unit;
+          var tk=0,ta=0;
+          var undN=0,undKg=0;
+          rows.forEach(function(r){
+            r.amt=Math.round(r.kg*unit);
+            if(r.und){undN++;undKg+=r.kg;return;}   /* v6.36: 納入先未登録は請求金額に含めない（数量は表示） */
+            tk+=r.kg;ta+=r.amt;
+          });
+          tomEl.textContent="さんご農園 御中";
+          /* v6.45: 見出し下の「納入先：…」は削除 */
+          amtEl.textContent="ご請求金額\u3000￥"+ta.toLocaleString("ja-JP");
+          var h='<table class="san-tbl"><colgroup><col style="width:31%"><col style="width:13%"><col style="width:19%"><col style="width:18%"><col style="width:19%"></colgroup>';
+          h+='<thead><tr><th>農家名</th><th>納品日</th><th>数量(kg)</th><th>単価(円)</th><th>金額(円)</th></tr></thead><tbody>';
+          if(!rows.length){
+            h+='<tr><td colspan="5" style="color:#666;text-align:center;white-space:normal;line-height:1.7">この月の加工用（納入先：ｺｰﾗﾙｺﾐｭﾆｹｰｼｮﾝｽﾞ）の納品記録はありません</td></tr>';
+          }
+          rows.forEach(function(r){   /* v6.37: 農家名を正しく表示（納入先名の行は自動修正／未確定は選択式） */
+            var tag="";
+            if(r.amb)tag='<span style="font-size:9.5px;color:#b4542e;margin-left:3px">農家名を選択</span>';
+            else if(r.fix)tag='<span style="font-size:9px;color:#2E7D4F;margin-left:3px">納入先名から修正</span>';
+            else if(r.und)tag='<span style="font-size:9.5px;color:#b4542e;margin-left:3px">納入先未登録</span>';
+            else if(r.unreg)tag='<span style="font-size:9.5px;color:#b4542e;margin-left:3px">※未登録</span>';
+            var nmCell;
+            if(r.amb){
+              var o='<option value="">— 農家名を選択 —</option>';
+              (d.farmers||[]).forEach(function(n){o+='<option value="'+esc2(n)+'">'+esc2(n)+'</option>';});
+              nmCell='<select class="san-nmfix" data-k="'+esc2(nz(r.raw)+"|"+sy+"-"+sM+"-"+r.d)+'" style="width:100%;font:inherit;font-size:11.5px;padding:2px;border:1px solid #b4542e;border-radius:4px;background:#fff8f6;color:#1a1a1a">'+o+'</select>'+tag;
+            }else nmCell=esc2(r.nm)+tag;
+            var amtTxt=r.und?"—":(unit>0?r.amt.toLocaleString("ja-JP"):"—");
+            h+='<tr'+(r.und?' style="color:#7b7b7b"':'')+'><td class="nm">'+nmCell+'</td><td class="ctr">'+(sM+1)+'/'+r.d+'</td>'
+              +'<td class="num">'+(Math.round(r.kg*100)/100).toLocaleString("ja-JP")+'</td>'
+              +'<td class="num">'+(unit>0?unit.toLocaleString("ja-JP"):"—")+'</td>'
+              +'<td class="num">'+amtTxt+'</td></tr>';
+          });
+          h+='<tr class="tot"><td colspan="2" class="ctr">合計</td><td class="num">'+(Math.round(tk*100)/100).toLocaleString("ja-JP")+'</td><td class="num"></td><td class="num">'+(unit>0?ta.toLocaleString("ja-JP"):"—")+'</td></tr>';
+          h+='</tbody></table>';
+          var undMsg=undN?('<br><span style="color:#b4542e">納入先が未登録の行が'+undN+'件（'+Math.round(undKg*100)/100+'kg）あります。</span>「納品数量と納品先の確認」で納入先を選ぶと請求金額に反映されます。'):'';
+          body.innerHTML=h;
+          var fx=body.querySelectorAll(".san-nmfix");   /* v6.37: 選んだ農家名を保存（名簿は書き換えない） */
+          for(var fi=0;fi<fx.length;fi++){
+            fx[fi].addEventListener("change",function(){
+              var kk=this.getAttribute("data-k"),vv=this.value;
+              if(!vv)return;
+              var m2=rdJSON("shiro.farm.namemap");
+              if(!m2||typeof m2!=="object"||m2 instanceof Array)m2={};
+              m2[kk]=vv;
+              try{localStorage.setItem("shiro.farm.namemap",JSON.stringify(m2));}catch(e){}
+              try{if(window.__syncPushNow)window.__syncPushNow();}catch(e){}
+              draw();
+            });
+          }
+          note.innerHTML='対象月：'+sy+'年 '+(sM+1)+'月　／　単価（加工用）：'+(unit>0?unit.toLocaleString("ja-JP")+'円/kg':'未設定')
+            +'　／　件数：'+rows.length+'件'
+            +(unit<=0?'<br><span style="color:#b4542e">「加工用単価」を入力すると金額が計算されます。</span>':'')
+            +'<br>発行日：'+new Date().toLocaleDateString("ja-JP");   /* v6.44: 説明文と未登録の案内は削除 */
+        }
+        // 閉じる
+        function close(){
+          try{document.body.classList.remove("sango-printing");}catch(e){}
+          if(ov.parentNode)ov.parentNode.removeChild(ov);
+        }
+        card.querySelector(".san-x").addEventListener("click",close);
+        card.querySelector("#san-close").addEventListener("click",close);
+        ov.addEventListener("click",function(ev){if(ev.target===ov)close();});
+        card.querySelector("#san-prev").addEventListener("click",function(){sM--;if(sM<0){sM=11;sy--;}draw();});
+        card.querySelector("#san-next").addEventListener("click",function(){sM++;if(sM>11){sM=0;sy++;}draw();});
+        // 印刷（同じ画面のまま印刷ダイアログを開く）
+        card.querySelector("#san-print").addEventListener("click",function(){
+          var btn=this, lb=btn.textContent, cleaned=false;
+          function clean(){
+            if(cleaned)return;cleaned=true;
+            try{document.body.classList.remove("sango-printing");}catch(e){}
+            try{window.removeEventListener("afterprint",clean);}catch(e){}
+            btn.disabled=false;btn.textContent=lb;
+          }
+          function warn(msg){
+            clean();
+            var el=card.querySelector(".san-warn");
+            if(el&&el.parentNode)el.parentNode.removeChild(el);
+            el=document.createElement("div");el.className="san-warn";
+            el.style.cssText="margin-top:8px;font-size:11.5px;color:#b4542e;line-height:1.6";
+            el.textContent=msg;
+            card.insertBefore(el,card.querySelector(".san-acts"));
+          }
+          btn.disabled=true;btn.textContent="準備中…";
+          try{
+            document.body.classList.add("sango-printing");
+            window.addEventListener("afterprint",clean);
+            setTimeout(function(){
+              try{window.print();}
+              catch(e){warn("印刷ダイアログを開けませんでした: "+(e&&e.message?e.message:e));return;}
+              btn.disabled=false;btn.textContent=lb;
+              setTimeout(clean,1500);
+            },120);
+          }catch(e0){
+            clean();
+            warn("この端末では印刷ダイアログを開けませんでした。パソコンのブラウザで開いて印刷してください。");
+          }
+        });
+        draw();
+        setTimeout(draw,80);
+      }
+    })();
+
     var wrap=document.createElement("div");root.appendChild(wrap);
     function render(){
       lbl.innerHTML=ym.y+"年"+(ym.m+1)+"月<span class=\'ver-chip\'>v4.67</span>";
@@ -5545,7 +6151,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
         h+='</tr>';
       });
       h+='<tr>';
-      h+='<td style="border:1px solid #e2e8dc;background:#e6efdd;padding:7px 5px;font-weight:900;white-space:nowrap;font-size:11.5px">合計</td>';
+      h+='<td style="border:1px solid #e2e8dc;background:#e6efdd;padding:6px 3px;font-weight:900;white-space:nowrap;font-size:11.5px">合計</td>';
       d.dayList.forEach(function(k){
         h+='<td style="border:1px solid #e2e8dc;background:#f2f7ec;padding:7px 3px;text-align:right;font-weight:800;white-space:nowrap;font-size:11px">'+fmtKg(d.dayTotal[k])+'</td>';
       });
@@ -5631,6 +6237,198 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     setTimeout(render,60);
   }
 
+    var DIAG_OPEN=false;   /* v6.38: 診断パネルの開閉状態（既定は閉じる） */
+    function diagNz(s){s=String(s==null?"":s);try{if(s.normalize)s=s.normalize("NFKC");}catch(e){}return s.replace(/[\s\u3000]/g,"").toLowerCase();}
+    function isDestName(nm){   /* v6.38: 納入先の名前かどうか（農家名として使わせない） */
+      var k=diagNz(nm);if(!k)return false;
+      try{
+        var ds=(window.__destMstRef?window.__destMstRef():[]);
+        if(ds instanceof Array)for(var i=0;i<ds.length;i++)if(diagNz(ds[i])===k)return true;
+        var m=rdJSON("shiro.farm.dest");
+        if(m&&typeof m==="object"&&!(m instanceof Array)){for(var kk in m)if(diagNz(m[kk])===k)return true;}
+      }catch(e){}
+      return false;
+    }
+    function diagDestSet(ds){
+      var set={};(ds||[]).forEach(function(d){var k=diagNz(d);if(k)set[k]=1;});
+      try{var m=rdJSON("shiro.farm.dest");
+        if(m&&typeof m==="object"&&!(m instanceof Array)){for(var k2 in m){var v2=diagNz(m[k2]);if(v2)set[v2]=1;}}
+      }catch(e){}
+      return set;
+    }
+    function diagDateKey(s){   /* ISO(納品日) → 納入先マップのキー（月は0始まり） */
+      var p=String(s||"").split("-");if(p.length!==3)return "";
+      var y=+p[0],m=+p[1],d=+p[2];
+      if(!(y>0)||!(m>0)||!(d>0))return "";
+      return y+"-"+(m-1)+"-"+d;
+    }
+    function diagByDate(){   /* 日付 → 納入先名 → その納入先だった農家名の配列 */
+      var out={};
+      try{
+        var m=rdJSON("shiro.farm.dest");
+        if(m&&typeof m==="object"&&!(m instanceof Array)){
+          for(var k in m){
+            var p=String(k).split("|");if(p.length<2)continue;
+            var dsp=String(p[1]).split("-");if(dsp.length!==3)continue;
+            var dk=(+dsp[0])+"-"+(+dsp[1])+"-"+Math.round(+dsp[2]);   /* v6.38: 納入先マップの月は0始まり。二重変換しない */
+            if(!(+dsp[0]>0)||!dk)continue;
+            var sn=diagNz(m[k]);if(!sn)continue;
+            out[dk]=out[dk]||{};out[dk][sn]=out[dk][sn]||[];
+            if(out[dk][sn].indexOf(p[0])<0)out[dk][sn].push(p[0]);
+          }
+        }
+      }catch(e){}
+      return out;
+    }
+    function diagScan(){   /* 加工用名簿の全行を名前ごとに集計 */
+      var rows=[],names={},order=[];
+      var lk=rdJSON("shiro.farm.aloeledger");if(!(lk instanceof Array))lk=[];
+      for(var i=0;i<lk.length;i++){
+        var r=lk[i]||{},nm=String(r.name||"").trim();
+        if(!nm)continue;
+        var dt=String(r.en||r.ap||""),kg=parseFloat(r.area)||0;
+        rows.push({i:i,nm:nm,dt:dt,kg:kg});
+        var k=diagNz(nm);
+        if(!names[k]){names[k]={nm:nm,n:0,kg:0,min:"",max:""};order.push(k);}
+        var o=names[k];o.n++;o.kg+=kg;
+        if(dt){if(!o.min||dt<o.min)o.min=dt;if(!o.max||dt>o.max)o.max=dt;}
+      }
+      return {rows:rows,names:names,order:order};
+    }
+    function diagSnaps(k){   /* どの保存領域にその名前が入っているか（出所の特定） */
+      var LIST=[["加工用","shiro.farm.aloeledger","shiro.farm.aloeledger.bak"],
+                ["生葉用","shiro.farm.aloeledger.nama","shiro.farm.aloeledger.nama.bak"],
+                ["端末ミラー","shiroM.shiro.farm.aloeledger",""]];
+      var out=[];
+      for(var s=0;s<LIST.length;s++){
+        var got=0,min="",max="";
+        for(var t=1;t<3;t++){
+          var key=LIST[s][t];if(!key)continue;
+          var arr=rdJSON(key);if(!(arr instanceof Array))continue;
+          for(var i=0;i<arr.length;i++){
+            var r=arr[i]||{};if(diagNz(r.name)!==k)continue;
+            got++;var dt=String(r.en||r.ap||"");
+            if(dt){if(!min||dt<min)min=dt;if(!max||dt>max)max=dt;}
+          }
+          if(got)break;
+        }
+        if(got)out.push({label:LIST[s][0],n:got,min:min,max:max});
+      }
+      return out;
+    }
+    function diagRepair(map){   /* v6.38: 名簿の農家名を置換（実行前に pre638 へ退避） */
+      var changed=0;
+      try{
+        localStorage.setItem("shiro.farm.aloeledger.pre638",JSON.stringify(rdJSON("shiro.farm.aloeledger")||[]));
+        localStorage.setItem("shiro.farm.aloeledger.nama.pre638",JSON.stringify(rdJSON("shiro.farm.aloeledger.nama")||[]));
+      }catch(e){}
+      ["shiro.farm.aloeledger","shiro.farm.aloeledger.nama"].forEach(function(key){
+        var arr=rdJSON(key);if(!(arr instanceof Array))return;
+        var did=false;
+        for(var i=0;i<arr.length;i++){
+          var r=arr[i]||{},cur=String(r.name||"").trim();
+          if(!map[cur])continue;
+          r.name=map[cur];did=true;changed++;
+        }
+        if(did){try{localStorage.setItem(key,JSON.stringify(arr));localStorage.setItem(key+".bak",JSON.stringify(arr));}catch(e){}}
+      });
+      try{   /* 納入先の割当キーも新しい農家名へ移す（移さないと請求書で納入先が外れる） */
+        var dm=rdJSON("shiro.farm.dest");
+        if(dm&&typeof dm==="object"&&!(dm instanceof Array)){
+          var nd={},moved=0;
+          for(var k in dm){
+            var p=String(k).split("|");
+            if(p.length>=2&&map[p[0]]){nd[map[p[0]]+"|"+p[1]]=dm[k];moved++;}
+            else nd[k]=dm[k];
+          }
+          if(moved){localStorage.setItem("shiro.farm.dest",JSON.stringify(nd));localStorage.setItem("shiro.farm.dest.bak",JSON.stringify(nd));}
+        }
+      }catch(e){}
+      try{if(window.__syncPushNow)window.__syncPushNow();}catch(e){}
+      return changed;
+    }
+    function globalDiag(ds){   /* v6.38: 名簿まで見る診断（既定は畳む／修正ボタンは1つ） */
+      var w=document.getElementById("farm-diag");if(!w)return;
+      ds=ds||[];
+      var dset=diagDestSet(ds),fset={};
+      farmers.forEach(function(n){var k=diagNz(n);if(k)fset[k]=1;});
+      var badFarmer=[];farmers.forEach(function(n){if(dset[diagNz(n)])badFarmer.push(n);});
+      var sc=diagScan(),byDate=diagByDate();
+      var sus=[];
+      sc.order.forEach(function(k){
+        if(fset[k]||!dset[k])return;
+        var o=sc.names[k],resolved=[],unres=0;
+        sc.rows.forEach(function(r){
+          if(diagNz(r.nm)!==k)return;
+          var dk=diagDateKey(r.dt);
+          var c=(dk&&byDate[dk]&&byDate[dk][k])?byDate[dk][k]:[];
+          var valid=c.filter(function(n){return fset[diagNz(n)];});
+          if(valid.length===1)resolved.push(valid[0]);else unres++;
+        });
+        var auto=(unres===0&&resolved.length&&resolved.every(function(x){return x===resolved[0];}))?resolved[0]:"";
+        sus.push({key:k,nm:o.nm,n:o.n,kg:o.kg,min:o.min,max:o.max,auto:auto,snaps:diagSnaps(k)});
+      });
+      var nSus=0;sus.forEach(function(x){nSus+=x.n;});
+      var nBad=badFarmer.length;
+      var okAll=(!nBad&&!nSus);
+      var h="";
+      h+='<details id="farm-diag-dt"'+(DIAG_OPEN?' open':'')+'>';
+      if(okAll){
+        h+='<summary style="cursor:pointer;font-size:12px;font-weight:800;color:#2f6b2a;padding:2px 0">データ診断<span class="ver-chip">v6.38</span>：異常なし</summary>';
+        h+='<div style="font-size:11px;color:#6d7c66;line-height:1.7;padding:4px 0 2px">農家リスト・名簿とも、納入先名の混入はありません。</div>';
+      }else{
+        var msg=[];
+        if(nBad)msg.push("農家リストに納入先名 "+nBad+"件");
+        if(nSus)msg.push("名簿に納入先名 "+nSus+"行");
+        h+='<summary style="cursor:pointer;font-size:12px;font-weight:800;color:#b4542e;padding:2px 0">データ診断<span class="ver-chip">v6.38</span>：要確認（'+msg.join("／")+'）</summary>';
+        h+='<div style="padding:4px 0 2px">';
+        if(nBad){
+          h+='<div style="font-size:11.5px;font-weight:700;color:#b4542e;line-height:1.6;margin:4px 0 2px">農家リストに納入先名が入っています</div>';
+          h+='<div style="font-size:12px;line-height:1.7;color:#333">'+badFarmer.map(function(n){return esc2(n);}).join("　／　")+'</div>';
+          h+='<div style="font-size:10.5px;color:#6d7c66;line-height:1.6;margin:2px 0 6px">この項目は農家ではありません。上の一覧の「×」で消せます（名簿の行は消えません）。</div>';
+        }
+        if(nSus){
+          h+='<div style="font-size:11.5px;font-weight:700;color:#b4542e;line-height:1.6;margin:6px 0 2px">名簿の農家名が納入先名になっています</div>';
+          h+='<div style="font-size:10.5px;color:#6d7c66;line-height:1.6;margin-bottom:4px">下の選択で正しい農家名を決めて「選択した農家名で修正」を押してください。</div>';
+          sus.forEach(function(x,ix){
+            var o='<option value="">— 選んでください —</option>';
+            farmers.forEach(function(n){o+='<option value="'+esc2(n)+'"'+(n===x.auto?' selected':'')+'>'+esc2(n)+'</option>';});
+            var snTxt=x.snaps.map(function(sp){return sp.label+" "+sp.n+"行";}).join("・");
+            h+='<div style="border:1px solid #e3d6cf;border-radius:10px;padding:7px 8px;margin:5px 0;background:#fffaf8">';
+            h+='<div style="font-size:12px;font-weight:800;color:#8a3b1e;word-break:break-all">'+esc2(x.nm)+'</div>';
+            h+='<div style="font-size:10.5px;color:#6d7c66;line-height:1.6;margin:1px 0 4px">'+x.n+'行／'+Math.round(x.kg*100)/100+'kg'+(x.min?'／'+esc2(x.min)+'〜'+esc2(x.max):'')+(snTxt?'／'+esc2(snTxt):'')+'</div>';
+            h+='<select class="diag-fix-sel" data-nm="'+esc2(x.nm)+'" style="width:100%;font:inherit;font-size:12px;padding:5px;border:1px solid #c9b6ac;border-radius:6px;background:#fff;color:#1a1a1a">'+o+'</select>';
+            if(!x.auto)h+='<div style="font-size:10px;color:#8a6a12;line-height:1.5;margin-top:3px">自動では決められませんでした（同じ日・同じ納入先の農家が複数、または記録なし）</div>';
+            h+='</div>';
+          });
+          h+='<button type="button" id="diag-fix-btn" style="margin-top:6px;width:100%;min-height:38px;border:1px solid #b4542e;border-radius:8px;background:#fff;color:#8a3b1e;font:inherit;font-size:12px;font-weight:800;cursor:pointer">選択した農家名で修正</button>';
+          h+='<div id="diag-fix-msg" style="font-size:10.5px;color:#2f6b2a;line-height:1.6;margin-top:4px"></div>';
+        }
+        h+='</div>';
+      }
+      h+='</details>';
+      w.innerHTML=h;
+      var dt=document.getElementById("farm-diag-dt");
+      if(dt)dt.addEventListener("toggle",function(){DIAG_OPEN=!!dt.open;});
+      var fb=document.getElementById("diag-fix-btn");
+      if(fb)fb.addEventListener("click",function(){
+        var sels=w.querySelectorAll(".diag-fix-sel"),map={},picked=0;
+        for(var i=0;i<sels.length;i++){
+          var nm=sels[i].getAttribute("data-nm"),v=sels[i].value;
+          if(v){map[nm]=v;picked++;}
+        }
+        if(!picked){document.getElementById("diag-fix-msg").textContent="農家名を選んでください。";return;}
+        var total=0;
+        for(var k in map)for(var i2=0;i2<sus.length;i2++)if(sus[i2].nm===k)total+=sus[i2].n;
+        if(!window.confirm("名簿の農家名を "+total+" 行修正します。\n実行前に現在の名簿を控え（pre638）へ退避します。よろしいですか？"))return;
+        var ch=diagRepair(map);
+        try{document.getElementById("diag-fix-msg").textContent=ch+"行を修正しました。名簿・請求書を開き直すと反映されます。";}catch(e){}
+        var dl=(window.__destMstRef?window.__destMstRef():[]);
+        globalDiag(dl);
+        try{DIAG_OPEN=true;var d2=document.getElementById("farm-diag-dt");if(d2)d2.open=true;}catch(e){}
+        try{alert("名簿の農家名を "+ch+" 行修正しました。\n修正前の名簿は shiro.farm.aloeledger.pre638 に控えてあります。\n「発注・納品管理」と「さんご農園請求書」を開き直してご確認ください。");}catch(e){}
+      });
+    }
 function buildLedger(root){
     var head=document.createElement("div");head.className="scr-reghead";
     var reg=document.createElement("button");reg.className="scr-reg";reg.textContent="＋ 農家登録";
@@ -5647,6 +6445,7 @@ function buildLedger(root){
     root.appendChild(cap);
     var gmsg=document.createElement("div");gmsg.className="scr-guardmsg";gmsg.id="scr-guardmsg";root.appendChild(gmsg);
     var lst=document.createElement("div");lst.className="scr-list";lst.id="farmer-list";root.appendChild(lst);
+    var farmDiag=document.createElement("div");farmDiag.id="farm-diag";root.appendChild(farmDiag);
     /* v5.40: 削除した農家の復活（記録も引き継ぐ） */
     var rvWrap=document.createElement("div");rvWrap.style.cssText="margin-top:16px";
     var rvBtn=document.createElement("button");rvBtn.type="button";rvBtn.className="scr-dl";
@@ -5716,6 +6515,7 @@ function buildLedger(root){
     function orderIdx(){ return window.__farmerOrderIdx(farmers); }
     function render(){
       lst.innerHTML="";
+      try{ var _dl=(window.__destMstRef?window.__destMstRef():[]); if(!(_dl instanceof Array))_dl=[]; globalDiag(_dl); }catch(eD){}
       if(!farmers.length){
         var e=document.createElement("div");e.className="scr-empty";e.textContent="登録された農家はありません";lst.appendChild(e);return;
       }
@@ -5737,6 +6537,10 @@ function buildLedger(root){
       var v=inp.value.trim();
       var gm2=document.getElementById("scr-guardmsg");
       if(!v){inp.focus();return;}
+      if(isDestName(v)){   /* v6.38: 纳入先名を農家として登録させない */
+        if(gm2){gm2.style.display="";gm2.style.background="#fdecec";gm2.style.color="#b3261e";
+          gm2.textContent="「"+v+"」は納入先の名前です。農家名としては登録できません。";}
+        inp.select();inp.focus();return;}
       if(farmers.indexOf(v)>=0){   /* v5.40: 重複は無反応にせず理由を表示 */
         if(gm2){gm2.style.display="";gm2.style.background="#fdecec";gm2.style.color="#b3261e";
           gm2.textContent="「"+v+"」は登録済みです。削除してしまった農家は、下の「削除した農家の復活」から戻せます。";}
@@ -6701,6 +7505,11 @@ function buildLedger(root){
       if(!del||typeof del!=="object"||del instanceof Array)del={};
       return a.filter(function(n){return !del[n];});
     }
+  function nz2(s){   /* v6.37: 全角半角・空白の違いを吸収して比較する */
+    s=String(s==null?"":s);
+    try{if(s.normalize)s=s.normalize("NFKC");}catch(e){}
+    return s.replace(/[\s\u3000]/g,"").toLowerCase();
+  }
   function buildAloeLedger(body){
     var wrap=document.createElement("div");wrap.id="awl-wrap";
     var html=''
@@ -6722,7 +7531,10 @@ function buildLedger(root){
       +'</tr>'
       +'<tr>'
       +'<td style="border:1px solid #b7c0b1;padding:3px"><select class="scr-cell" id="awl-name" style="width:100%"><option value="">農家名を選択</option>'
-      +window.__farmerOrderSort(aloeFarmers()).map(function(c){return '<option>'+esc2(c)+'</option>';}).join("")+'</select></td>'   /* v6.19: 農家リストと同じ順 */
+      +window.__farmerOrderSort(aloeFarmers().filter(function(c){   /* v6.37: 納入先名は農家名に出さない */
+          var k=nz2(c),ds=[];try{ds=(window.__destMstRef?window.__destMstRef():[])||[];}catch(e){ds=[];}
+          for(var q0=0;q0<ds.length;q0++){if(nz2(ds[q0])===k)return false;}
+          return true;})).map(function(c){return '<option>'+esc2(c)+'</option>';}).join("")+'</select></td>'   /* v6.19: 農家リストと同じ順 */
       +'<td style="border:1px solid #6f8f6a;background:#a3c99e;padding:3px"><input type="date" class="scr-cell" id="awl-ap" style="width:100%;padding:3px 4px"></td>'
       +'<td style="border:1px solid #6f8f6a;background:#a3c99e;padding:3px"><div style="display:flex;align-items:center;gap:2px"><input type="number" step="any" min="0" max="10000" class="scr-cell" id="awl-kg" placeholder="例:10" style="width:100%;min-width:0;flex:1;padding:3px 4px;text-align:left"><span style="font-size:10.5px;font-weight:700;color:#33502c;padding-right:2px">kg</span></div></td>'
       +'<td style="border:1px solid #ab9768;background:#f2e6cd;padding:3px"><div style="display:flex;align-items:center;gap:2px"><input type="number" step="any" min="0" max="10000" class="scr-cell" id="awl-area" placeholder="例:10" style="width:100%;min-width:0;flex:1;padding:3px 4px;text-align:left"><span style="font-size:10.5px;font-weight:700;color:#33502c;padding-right:2px">kg</span></div></td>'
@@ -6964,6 +7776,7 @@ function buildLedger(root){
       function blink(msg){addBtn.textContent=msg;setTimeout(function(){addBtn.textContent="追加";},1500);}
       if(!ap){blink("発注日を選択");return;}
       if(!nm){blink("農家名を選択");return;}
+      if(isDestName(nm)){awlErr("「"+nm+"」は納入先の名前です。農家名には使えません。");blink("納入先名は使えません");return;}   /* v6.38 */
       if(!(kv>0)){blink("発注数量を入力");return;}
       if(kv>10000){awlErr("発注数量は0〜10000の範囲で入力してください");return;}   /* 範囲超過はエラー表示して保存しない（v4.50） */
       if(av>10000){awlErr("納品数量は0〜10000の範囲で入力してください");return;}

@@ -239,7 +239,7 @@
   }catch(e){}
 })();</script>
 <!-- しろう農園スケジュール管理アプリ v4.55 (2026-11-08 誤流入したテストデータ（山田農園・平良農園とその名簿・旧入力表・支払い済み等の行）を起動時に自動一掃) -->
-<meta name="application-version" content="2.27" />
+<meta name="application-version" content="2.34" />
 
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
 <meta name="theme-color" content="#FBE4EC" />
@@ -5008,6 +5008,72 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     selF.addEventListener("change",function(){var rC=(mode==="ledger")?yldRngL:yldRng;rC.farmer=selF.value;(mode==="ledger"?saveRngL:saveRng)();render();});
     cbox2.appendChild(selF);
     root.appendChild(cbox2);
+
+    /* ===== v6.55: 納品先の絞り込み（農家の選択ボックスの下・チェックした納品先だけ表示） ===== */
+    var dlvBox=null,dlvSel=[];
+    function dlvN(s){   /* 表記ゆれ吸収（この関数内で完結させる） */
+      var t=String(s==null?"":s);
+      try{if(t.normalize)t=t.normalize("NFKC");}catch(e){}
+      t=t.replace(/[\s\u3000]/g,"");
+      t=t.replace(/[Ａ-Ｚａ-ｚ０-９]/g,function(c){return String.fromCharCode(c.charCodeAt(0)-0xFEE0);});
+      return t.toLowerCase();
+    }
+    function dlvList(){
+      var out=[];
+      for(var q=0;q<destMst.length;q++){var v=String(destMst[q]==null?"":destMst[q]).trim();if(v&&out.indexOf(v)<0)out.push(v);}
+      return out;
+    }
+    function dlvOn(v){
+      var k=dlvN(v);if(!k)return false;
+      for(var i=0;i<dlvSel.length;i++){if(dlvN(dlvSel[i])===k)return true;}
+      return false;
+    }
+    function dlvDestOf(nm,y,m,d){
+      try{
+        var mp=(mode==="ledger")?destMapL:(window.__destMapFresh?window.__destMapFresh():destMap);
+        return mp[nm+"|"+y+"-"+m+"-"+d]||"";
+      }catch(e){return "";}
+    }
+    function dlvKeep(nm,y,m,d){   /* 納入先が未設定の行は常に表示（この画面で割り当てられるように） */
+      if(mode!=="dest")return true;
+      var ds=dlvDestOf(nm,y,m,d);
+      if(!ds)return true;
+      return dlvOn(ds);
+    }
+    if(mode==="dest"){
+      dlvBox=document.createElement("div");
+      dlvBox.style.cssText="margin:2px 0 8px;padding:8px 10px;border:1px solid #e2e8dc;border-radius:10px;background:#fbfdf9";
+      root.appendChild(dlvBox);
+      dlvSel=dlvList();   /* デフォルト＝すべてチェック */
+    }
+    function dlvRender(){
+      if(!dlvBox)return;
+      var L=dlvList(),h='';
+      h+='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">'
+        +'<span style="font-size:12px;font-weight:800;color:#33502c">納品先で絞り込み</span>'
+        +'<span style="display:flex;gap:6px">'
+        +'<button type="button" id="dlv-all" style="padding:3px 10px;border:1px solid #cfd8c8;border-radius:6px;background:#fff;color:#33502c;font:inherit;font-size:11px;font-weight:700;cursor:pointer">全チェック</button>'
+        +'<button type="button" id="dlv-none" style="padding:3px 10px;border:1px solid #cfd8c8;border-radius:6px;background:#fff;color:#33502c;font:inherit;font-size:11px;font-weight:700;cursor:pointer">全解除</button>'
+        +'</span></div><div style="display:flex;flex-wrap:wrap;gap:6px">';
+      if(!L.length){h+='<span style="font-size:11.5px;color:#8a9a84">登録された納入先はありません（「＋ 納入先の登録」から登録できます）</span>';}
+      for(var i=0;i<L.length;i++){
+        var n=L[i],on=dlvOn(n);
+        h+='<label style="display:inline-flex;align-items:center;gap:5px;padding:5px 9px;border:1px solid '+(on?'#9cc08c':'#e2e8dc')+';border-radius:999px;background:'+(on?'#eef7e8':'#fff')+';font-size:11.5px;font-weight:700;color:#33502c;cursor:pointer;-webkit-tap-highlight-color:transparent">'
+          +'<input type="checkbox" class="dlv-cb" data-dv="'+esc2(n)+'"'+(on?' checked':'')+' style="width:16px;height:16px;margin:0;accent-color:#6aa84f;cursor:pointer">'+esc2(n)+'</label>';
+      }
+      h+='</div><div style="font-size:10.5px;color:#7c8a73;line-height:1.5;margin-top:5px">チェックした納品先の行だけを表示します（納品先が未設定の行は、割り当てできるよう常に表示）</div>';
+      dlvBox.innerHTML=h;
+      dlvBox.querySelector("#dlv-all").addEventListener("click",function(){dlvSel=dlvList();dlvRender();render();});
+      dlvBox.querySelector("#dlv-none").addEventListener("click",function(){dlvSel=[];dlvRender();render();});
+      var cbs=dlvBox.querySelectorAll(".dlv-cb");
+      for(var j=0;j<cbs.length;j++)cbs[j].addEventListener("change",function(){
+        var v=this.getAttribute("data-dv"),k=dlvN(v);
+        if(this.checked){if(!dlvOn(v))dlvSel.push(v);}
+        else{dlvSel=dlvSel.filter(function(x){return dlvN(x)!==k;});}
+        dlvRender();render();
+      });
+    }
+    dlvRender();
     function rngLo(){
       var lo=null,hi=null;
       var pa=(inpC1.value||"").split("-"),pb=(inpC2.value||"").split("-");
@@ -5066,7 +5132,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       }
       if(!rows.length){
         var e0=document.createElement("div");e0.className="scr-empty";
-        e0.textContent=(inpC1.value&&inpC2.value)?"選択した期間・農家の納品データはありません":(fOnly?"この農家の納品データはありません":"納品データはまだありません");
+        e0.textContent=(mode==="dest"&&dlvList().length&&dlvSel.length<dlvList().length)?"チェックした納品先の納品データはありません（上の納品先のチェックをご確認ください）":((inpC1.value&&inpC2.value)?"選択した期間・農家の納品データはありません":(fOnly?"この農家の納品データはありません":"納品データはまだありません"));
         lst.appendChild(e0);return;
       }
       var t=document.createElement("table");t.className="scr-table";
@@ -5077,7 +5143,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       var tq=0,tg=0,ry=0,cy=0;
       var destNeedSave=false;window.__pendingAssign=[];
       for(var r2=0;r2<rows.length;r2++){
-        var nm2=rows[r2][0],d2=rows[r2][1];tq+=d2.kg;
+        var nm2=rows[r2][0],d2=rows[r2][1];
+        if(!dlvKeep(nm2,d2.y,d2.m,d2.d))continue;   /* v6.55: チェックした納品先の行だけ表示 */
+        tq+=d2.kg;
         var yr2=(typeof d2.yr==="number")?d2.yr:0.45;tg+=d2.kg*yr2;ry+=yr2;cy++;
         var row=document.createElement("tr");
         row.className=(rows[r2][2]===0)?"fgrp-a":"fgrp-b";
@@ -5335,6 +5403,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       var d0=orig(nm);
       var UN=payUnitNamaFor(d0.y,d0.m);d0.UNIT_N=UN;
       var rows=aloeBookRows(nm,d0.y,d0.m,"kako").concat(aloeBookRows(nm,d0.y,d0.m,"nama"));   /* v4.60: 明細は「発注・納品管理」の名簿だけから（古い入力表の残りかすで二重計上しない） */
+      rows=rows.filter(invDestKeepRow);   /* v6.50: 納品先確認でチェックした納入先の行だけを明細（PDF・印刷）に反映 */
       rows.sort(function(a0,b0){return ((a0.y*10000+a0.m*100+a0.d)||0)-((b0.y*10000+b0.m*100+b0.d)||0);});
       var kg0=0,amt0=0;
       for(var i0=0;i0<rows.length;i0++){rows[i0].unit=(rows[i0].bk==="nama")?UN:d0.UNIT;rows[i0].amt=Math.round(rows[i0].kg*rows[i0].unit);kg0+=rows[i0].kg;amt0+=rows[i0].amt;}
@@ -5371,10 +5440,10 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     x.textAlign="left";x.font=font(30,"700");
     x.fillText("支払金額　￥"+d.amt.toLocaleString("ja-JP"),pad,pad+305);
     /* 表 */
-    var top=pad+345,cols=[90,430,160,150,190],rh=52,th=54;
+    var top=pad+345,cols=[78,296,268,108,118,152],rh=52,th=54;   /* v6.54: 納入先の列を追加 */
     var tw2=cols[0]+cols[1]+cols[2]+cols[3]+cols[4];
     var left=(W-tw2)/2;
-    var heads=["項目","出荷日","数量","単価","金額"];
+    var heads=["項目","出荷日","納入先","数量","単価","金額"];
     function cell(r,ci,txt,align,bold,bg){
       var cx=left;for(var q=0;q<ci;q++)cx+=cols[q];
       if(bg){x.fillStyle=bg;x.fillRect(cx,r,cols[ci],th);x.fillStyle="#111111";}
@@ -5383,9 +5452,9 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       x.fillText(txt,tx,r+th/2+8);
     }
     /* ヘッダ */
-    for(var h=0;h<5;h++){var al=h===0?"center":(h===1?"left":"right");cell(top,h,heads[h],al,"700","#f0f0ea");}
+    for(var h=0;h<6;h++){var al=h===0?"center":((h===1||h===2)?"left":"right");cell(top,h,heads[h],al,"700","#f0f0ea");}
     x.strokeStyle="#333333";x.lineWidth=1.2;
-    for(var c2=0;c2<=5;c2++){var cx2=left;for(var q2=0;q2<c2;q2++)cx2+=cols[q2];x.beginPath();x.moveTo(cx2,top);x.lineTo(cx2,top+th+rh*Math.max(4,d.rows.length));x.stroke();}
+    for(var c2=0;c2<=6;c2++){var cx2=left;for(var q2=0;q2<c2;q2++)cx2+=cols[q2];x.beginPath();x.moveTo(cx2,top);x.lineTo(cx2,top+th+rh*Math.max(4,d.rows.length));x.stroke();}
     var rowsN=Math.max(4,d.rows.length);
     for(var r2=0;r2<=rowsN;r2++){var ry=top+(r2===0?0:th+(r2-1)*rh);if(r2===0){x.beginPath();x.moveTo(left,top+th);x.lineTo(left+tw2,top+th);x.stroke();continue;}
       x.beginPath();x.moveTo(left,ry+rh);x.lineTo(left+tw2,ry+rh);x.stroke();
@@ -5393,21 +5462,27 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       var yb=ry+rh/2+8;
       x.fillStyle="#111111";x.font=font(21,"");x.textAlign="center";x.fillText(String(r2),left+cols[0]/2,yb);
       x.textAlign="left";x.fillText(reiwa(new Date(o.y,o.m,o.d))+"（"+(o.bk==="nama"?"生葉用":"加工用")+"）",left+cols[0]+12,yb);   /* v4.64: 名簿の種類を行に表示 */
-      var cx3=left+cols[0]+cols[1];
-      x.textAlign="right";x.fillText(String(Math.round(o.kg*10)/10)+"kg",cx3+cols[2]-12,yb);
-      x.fillText("\u00a5"+(o.unit!==undefined?o.unit:d.UNIT).toLocaleString("ja-JP"),cx3+cols[2]+cols[3]-12,yb);
-      x.fillText("\u00a5"+o.amt.toLocaleString("ja-JP"),cx3+cols[2]+cols[3]+cols[4]-12,yb);
+      /* v6.54: 納入先（長い名前は文字を小さくして収める） */
+      var dsv=String(o.dest||"—"),avail=cols[2]-20,fs2=21;
+      x.font=font(fs2,"");x.textAlign="left";
+      while(fs2>13&&x.measureText(dsv).width>avail){fs2--;x.font=font(fs2,"");}
+      if(x.measureText(dsv).width>avail){var t2s=dsv;while(t2s.length>1&&x.measureText(t2s+"…").width>avail)t2s=t2s.slice(0,-1);dsv=t2s+"…";}
+      x.fillText(dsv,left+cols[0]+cols[1]+10,yb);
+      var cx3=left+cols[0]+cols[1]+cols[2];
+      x.font=font(21,"");x.textAlign="right";x.fillText(String(Math.round(o.kg*10)/10)+"kg",cx3+cols[3]-12,yb);
+      x.fillText("\u00a5"+(o.unit!==undefined?o.unit:d.UNIT).toLocaleString("ja-JP"),cx3+cols[3]+cols[4]-12,yb);
+      x.fillText("\u00a5"+o.amt.toLocaleString("ja-JP"),cx3+cols[3]+cols[4]+cols[5]-12,yb);
     }
     /* 合計行 */
     var ty=top+th+rowsN*rh;
     x.fillStyle="#f7f7f2";x.fillRect(left,ty,tw2,th);x.fillStyle="#111111";
-    x.font=font(21,"700");x.textAlign="center";x.fillText("合計金額",left+cols[0]+cols[1]/2,ty+th/2+8);
-    x.textAlign="right";x.fillText(String(Math.round(d.kg*10)/10)+"kg",left+cols[0]+cols[1]+cols[2]-12,ty+th/2+8);
+    x.font=font(21,"700");x.textAlign="center";x.fillText("合計金額",left+(cols[0]+cols[1]+cols[2])/2,ty+th/2+8);
+    x.textAlign="right";x.fillText(String(Math.round(d.kg*10)/10)+"kg",left+cols[0]+cols[1]+cols[2]+cols[3]-12,ty+th/2+8);
     x.fillText("\u00a5"+d.amt.toLocaleString("ja-JP"),left+tw2-12,ty+th/2+8);
     x.strokeStyle="#333333";x.lineWidth=1.6;x.strokeRect(left,top,tw2,th+rowsN*rh);
     /* 注記 */
     x.font=font(19,"");x.textAlign="left";x.fillStyle="#444444";
-    var note="対象月："+d.y+"年"+(d.m+1)+"月　単価（加工用）："+d.UNIT+"円/kg　単価（生葉用）："+d.UNIT_N+"円/kg";   /* v4.65: 支払日・支払状況は明細に表示しない */
+    var note="対象月："+d.y+"年"+(d.m+1)+"月　単価（加工用）："+d.UNIT+"円/kg　単価（生葉用）："+d.UNIT_N+"円/kg"+invDestNoteText();   /* v4.65: 支払日・支払状況は明細に表示しない */
     x.fillText(note,pad,ty+th+60);
     return cv;
   }
@@ -5511,10 +5586,70 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     }).then(function(via){if(onDone)onDone(via);})
       .catch(function(err){if(onFail)onFail((err&&err.message)||String(err));});
   }
+  /* v6.52: 表記ゆれ吸収（明細の納入先判定からも使えるようトップレベルにも定義） */
+  function nz(s){
+    s=String(s==null?"":s);
+    try{ if(s.normalize) s=s.normalize("NFKC"); }catch(e){}
+    s=s.replace(/[\s\u3000]/g,"");
+    s=s.replace(/[Ａ-Ｚａ-ｚ０-９]/g,function(c){return String.fromCharCode(c.charCodeAt(0)-0xFEE0);});
+    return s.toLowerCase();}
+  var INVD_KEY="shiro.farm.invdest";
+  function invDestSelRaw(){
+    var a=null;try{a=JSON.parse(localStorage.getItem(INVD_KEY)||"null");}catch(e){a=null;}
+    if(!(a instanceof Array))return null;
+    var out=[];for(var i=0;i<a.length;i++)out.push(String(a[i]==null?"":a[i]));
+    return out;
+  }
+  function invDestNames(){
+    var out=[],seen={};
+    function add(v){var t=String(v==null?"":v).trim();if(!t)return;var k=nz(t);if(seen[k])return;seen[k]=1;out.push(t);}
+    try{var l=(window.__destMstRef?window.__destMstRef():[]);if(l instanceof Array)l.forEach(add);}catch(e){}
+    var dm=(window.__destMapFresh?window.__destMapFresh():{})||{};
+    for(var kk in dm){var vv=dm[kk];if(vv)add(vv);}
+    return out;
+  }
+  function invDestOn(ds){
+    var sel=invDestSelRaw();if(!sel)return true;   /* 未設定＝すべて反映（デフォルト） */
+    var k=nz(ds);if(!k)return false;
+    for(var i=0;i<sel.length;i++){if(nz(sel[i])===k)return true;}
+    return false;
+  }
+  function invDestKeepRow(r){   /* 明細の1行を残すか（納入先が未入力の行は消さない） */
+    if(!r)return false;
+    var ds=String(r.dest==null?"":r.dest);
+    if(!ds)return true;
+    return invDestOn(ds);
+  }
+  function invDestNoteText(){
+    var sel=invDestSelRaw();if(!sel)return "";
+    var all=invDestNames();
+    if(sel.length===all.length){var same=true;for(var i=0;i<all.length;i++){if(!invDestOn(all[i])){same=false;break;}}if(same)return "";}
+    if(!sel.length)return "／ 反映する納入先なし";
+    return "／ 反映した納入先："+sel.join("、");
+  }
+  function invDestStats(y,m){
+    var nl=rdJSON("shiro.farm.aloeledger");if(!(nl instanceof Array))nl=[];
+    var dm=(window.__destMapFresh?window.__destMapFresh():{})||{};
+    var st={},tot={kg:0,cnt:0};
+    for(var i=0;i<nl.length;i++){
+      var r=nl[i]||{};
+      if(!r.name)continue;
+      var pp=String(r.en||r.ap||"").split("-");if(pp.length!==3)continue;
+      if(+pp[0]!==y||(+pp[1]-1)!==m)continue;
+      var q=parseFloat(r.area)||0;if(!(q>0))continue;
+      var dk=(+pp[0])+"-"+(+pp[1]-1)+"-"+(+pp[2]);
+      var ds=dm[String(r.name)+"|"+dk]||"";
+      var key=ds?nz(ds):"";
+      if(!st[key])st[key]={kg:0,cnt:0,raw:ds||""};
+      st[key].kg+=q;st[key].cnt++;tot.kg+=q;tot.cnt++;
+    }
+    return {st:st,tot:tot};
+  }
   function showPayDetail(nm){
     var old=document.getElementById("pay-detail");if(old)old.parentNode.removeChild(old);
     var y=payMonth().y,m=payMonth().m,UNIT=payUnitFor(y,m);
     var rows2=aloeBookRows(nm,y,m,"kako").concat(aloeBookRows(nm,y,m,"nama"));   /* v4.60: 明細は「発注・納品管理」の名簿だけから（各行に出自=加工用/生葉用を表示） */
+    rows2=rows2.filter(invDestKeepRow);   /* v6.50: 納品先確認でチェックした納入先の行だけを画面の明細に反映 */
     rows2.sort(function(a0,b0){return ((a0.y*10000+a0.m*100+a0.d)||0)-((b0.y*10000+b0.m*100+b0.d)||0);});
     var UNIT_N=payUnitNamaFor(y,m);   /* 生葉用の単価（v4.50） */
     var kg=0,amt=0;
@@ -5533,7 +5668,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     am.textContent="支払金額\u3000￥"+amt.toLocaleString("ja-JP");card.appendChild(am);
     var tb=document.createElement("table");tb.className="ms-tbl";
     var hd=document.createElement("tr");
-    var hs=["項目","出荷日","数量","単価","金額"];
+    var hs=["項目","出荷日","納入先","数量","単価","金額"];   /* v6.54: 出荷日の右隣に納入先 */
     for(var q0=0;q0<hs.length;q0++){var th=document.createElement("th");th.textContent=hs[q0];hd.appendChild(th);}
     tb.appendChild(hd);
     var fill=Math.max(rows2.length,4);
@@ -5541,6 +5676,7 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       var o=rows2[r3],rr=document.createElement("tr");
       var c1=document.createElement("td");c1.className="idx";c1.textContent=o?String(r3+1):"";rr.appendChild(c1);
       var c2=document.createElement("td");c2.textContent=o?(reiwa(new Date(o.y,o.m,o.d))+"（"+(o.bk==="nama"?"生葉用":"加工用")+"）"):"";rr.appendChild(c2);   /* v4.64: 名簿の種類を行に表示 */
+      var cD=document.createElement("td");cD.className="dst";cD.style.cssText="font-size:10.5px;line-height:1.35;word-break:break-all;text-align:left;color:#33502c";cD.textContent=o?(o.dest||"—"):"";rr.appendChild(cD);   /* v6.54: 納入先 */
       var c3=document.createElement("td");c3.className="num";c3.textContent=o?(String(Math.round(o.kg*10)/10)+"kg"):"";rr.appendChild(c3);
       var c4=document.createElement("td");c4.className="num";c4.textContent=o?("\u00a5"+o.unit.toLocaleString("ja-JP")):"";rr.appendChild(c4);
       var c5=document.createElement("td");c5.className="num";c5.textContent=o?("\u00a5"+o.amt.toLocaleString("ja-JP")):"";rr.appendChild(c5);
@@ -5548,14 +5684,14 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
     }
     var tr2=document.createElement("tr");tr2.className="tot";
     var t1=document.createElement("td");tr2.appendChild(t1);
-    var t2=document.createElement("td");t2.className="ctr";t2.textContent="合計金額";tr2.appendChild(t2);
+    var t2=document.createElement("td");t2.className="ctr";t2.colSpan=2;t2.textContent="合計金額";tr2.appendChild(t2);
     var t3=document.createElement("td");t3.className="num";t3.textContent=String(Math.round(kg*10)/10)+"kg";tr2.appendChild(t3);
     var t4=document.createElement("td");tr2.appendChild(t4);
     var t5=document.createElement("td");t5.className="num";t5.textContent="\u00a5"+amt.toLocaleString("ja-JP");tr2.appendChild(t5);
     tb.appendChild(tr2);
     card.appendChild(tb);
     var nt=document.createElement("div");nt.className="ms-note";
-    nt.textContent="対象月："+y+"年"+(m+1)+"月　単価（加工用）："+UNIT+"円/kg　単価（生葉用）："+UNIT_N+"円/kg";   /* v4.65: 支払日・支払状況は明細に表示しない */
+    nt.textContent="対象月："+y+"年"+(m+1)+"月　単価（加工用）："+UNIT+"円/kg　単価（生葉用）："+UNIT_N+"円/kg"+invDestNoteText();   /* v4.65: 支払日・支払状況は明細に表示しない */
     card.appendChild(nt);
     function closeDetail(ev){if(ev&&ev.cancelable){try{ev.preventDefault();}catch(e){}}if(ov.parentNode)ov.parentNode.removeChild(ov);try{document.removeEventListener("keydown",escH);}catch(e){}}
     function escH(e){if(e.key==="Escape"||e.keyCode===27)closeDetail(e);}
@@ -5777,11 +5913,153 @@ function(t){t.__bidiEngine__=t.prototype.__bidiEngine__=function(t){var r,n,i,a,
       ].join("");
       (document.head||document.documentElement).appendChild(css);
 
+      var btnRow=document.createElement("div");   /* v6.50: 請求書の右隣に「納品先確認」（反映先は各農家の明細） */
+      btnRow.style.cssText="display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:0 0 10px";   /* v6.53 */
       var sbtn=document.createElement("button");sbtn.type="button";sbtn.id="sango-inv-btn";
-      sbtn.textContent="さんご農園請求書";
-      sbtn.style.cssText="display:inline-flex;align-items:center;justify-content:center;gap:6px;margin:0 0 10px;padding:9px 14px;border:1px solid #A3C93F;border-radius:10px;background:#C6E86A;color:#2B3D06;font-size:12.5px;font-weight:800;cursor:pointer;font-family:inherit;-webkit-tap-highlight-color:transparent";
+      sbtn.textContent="＋さんご農園請求書";
+      sbtn.className="scr-btn2";   /* v6.53: 農家登録（.scr-btn2）と同じ見た目に */
+      sbtn.style.cssText="flex:0 0 auto;border:none;border-radius:999px;background:var(--accent);color:#fff;cursor:pointer;font-size:13px;padding:10px 16px;white-space:nowrap;font-weight:800;font-family:inherit;-webkit-tap-highlight-color:transparent;touch-action:manipulation;";
       sbtn.addEventListener("click",function(){openSango();});
-      root.appendChild(sbtn);
+      btnRow.appendChild(sbtn);
+      var dbtn=document.createElement("button");dbtn.type="button";dbtn.id="inv-dest-btn";
+      dbtn.textContent="＋納品先確認";
+      dbtn.className="scr-btn2";   /* v6.53: 農家登録（.scr-btn2）と同じ見た目に */
+      dbtn.style.cssText="flex:0 0 auto;border:none;border-radius:999px;background:var(--accent);color:#fff;cursor:pointer;font-size:13px;padding:10px 16px;white-space:nowrap;font-weight:800;font-family:inherit;-webkit-tap-highlight-color:transparent;touch-action:manipulation;";
+      dbtn.addEventListener("click",function(){openInvDest();});
+      btnRow.appendChild(dbtn);
+      root.appendChild(btnRow);
+
+      /* ===== v6.50: 納品先確認（各農家の明細に反映する納入先を選ぶ） ===== */
+      var INVD_KEY="shiro.farm.invdest";
+      function invDestSelRaw(){
+        var a=null;try{a=JSON.parse(localStorage.getItem(INVD_KEY)||"null");}catch(e){a=null;}
+        if(!(a instanceof Array))return null;
+        var out=[];for(var i=0;i<a.length;i++)out.push(String(a[i]==null?"":a[i]));
+        return out;
+      }
+      function invDestNames(){
+        var out=[],seen={};
+        function add(v){var t=String(v==null?"":v).trim();if(!t)return;var k=nz(t);if(seen[k])return;seen[k]=1;out.push(t);}
+        try{var l=(window.__destMstRef?window.__destMstRef():[]);if(l instanceof Array)l.forEach(add);}catch(e){}
+        var dm=(window.__destMapFresh?window.__destMapFresh():{})||{};
+        for(var kk in dm){var vv=dm[kk];if(vv)add(vv);}
+        return out;
+      }
+      function invDestOn(ds){
+        var sel=invDestSelRaw();if(!sel)return true;   /* 未設定＝すべて反映（デフォルト） */
+        var k=nz(ds);if(!k)return false;
+        for(var i=0;i<sel.length;i++){if(nz(sel[i])===k)return true;}
+        return false;
+      }
+      function invDestKeepRow(r){   /* 明細の1行を残すか（納入先が未入力の行は消さない） */
+        if(!r)return false;
+        var ds=String(r.dest==null?"":r.dest);
+        if(!ds)return true;
+        return invDestOn(ds);
+      }
+      function invDestNoteText(){
+        var sel=invDestSelRaw();if(!sel)return "";
+        var all=invDestNames();
+        if(sel.length===all.length){var same=true;for(var i=0;i<all.length;i++){if(!invDestOn(all[i])){same=false;break;}}if(same)return "";}
+        if(!sel.length)return "／ 反映する納入先なし";
+        return "／ 反映した納入先："+sel.join("、");
+      }
+      function invDestStats(y,m){
+        var nl=rdJSON("shiro.farm.aloeledger");if(!(nl instanceof Array))nl=[];
+        var dm=(window.__destMapFresh?window.__destMapFresh():{})||{};
+        var st={},tot={kg:0,cnt:0};
+        for(var i=0;i<nl.length;i++){
+          var r=nl[i]||{};
+          if(!r.name)continue;
+          var pp=String(r.en||r.ap||"").split("-");if(pp.length!==3)continue;
+          if(+pp[0]!==y||(+pp[1]-1)!==m)continue;
+          var q=parseFloat(r.area)||0;if(!(q>0))continue;
+          var dk=(+pp[0])+"-"+(+pp[1]-1)+"-"+(+pp[2]);
+          var ds=dm[String(r.name)+"|"+dk]||"";
+          var key=ds?nz(ds):"";
+          if(!st[key])st[key]={kg:0,cnt:0,raw:ds||""};
+          st[key].kg+=q;st[key].cnt++;tot.kg+=q;tot.cnt++;
+        }
+        return {st:st,tot:tot};
+      }
+      function openInvDest(){
+        var old=document.getElementById("inv-dest");if(old&&old.parentNode)old.parentNode.removeChild(old);
+        var sm=payMonth(),y=sm.y,m=sm.m;
+        var ov=document.createElement("div");ov.id="inv-dest";
+        ov.style.cssText="position:fixed;inset:0;z-index:99996;background:rgba(25,35,25,.5);display:flex;align-items:flex-start;justify-content:center;overflow:auto;padding:14px 10px 26px";
+        var card=document.createElement("div");
+        card.style.cssText="position:relative;background:#fff;border-radius:12px;max-width:560px;width:100%;margin:auto 0;padding:16px 16px 14px;box-shadow:0 12px 34px rgba(0,0,0,.28);font-family:'Hiragino Sans','Yu Gothic',sans-serif;color:#1a1a1a;font-size:13px";
+        ov.appendChild(card);
+        card.innerHTML='<button type="button" id="ivd-x" aria-label="閉じる" style="position:absolute;top:8px;right:8px;width:32px;height:32px;border:1px solid #ccc;border-radius:8px;background:#fafafa;color:#555;font-size:15px;font-weight:700;cursor:pointer;font-family:inherit;line-height:1">×</button>'
+          +'<div style="font-size:16px;font-weight:800;color:#2b3f2f;letter-spacing:.04em">納品先確認</div>'
+          +'<div style="font-size:11.5px;color:#6d7c66;line-height:1.6;margin:3px 0 10px">チェックした納入先だけを、各農家の明細に反映します。</div>'
+          +'<div id="ivd-nav" style="display:flex;align-items:center;justify-content:center;gap:10px;margin:0 0 10px"></div>'
+          +'<div id="ivd-list"></div>'
+          +'<div id="ivd-sum" style="margin-top:8px;padding:7px 10px;border:1px solid #d6e2d0;border-radius:9px;background:#f6faf2;font-size:11.5px;font-weight:700;color:#33502c"></div>'
+          +'<div style="display:flex;gap:8px;margin-top:12px">'
+          +'<button type="button" id="ivd-all" style="flex:1 1 0;min-height:42px;border:none;border-radius:9px;background:#C6E86A;color:#2B3D06;font:inherit;font-size:12px;font-weight:800;cursor:pointer">すべてチェック</button>'
+          +'<button type="button" id="ivd-none" style="flex:1 1 0;min-height:42px;border:1px solid #cfd8c8;border-radius:9px;background:#fff;color:#33502c;font:inherit;font-size:12px;font-weight:800;cursor:pointer">すべて外す</button>'
+          +'<button type="button" id="ivd-ok" style="flex:1 1 0;min-height:42px;border:none;border-radius:9px;background:#33502c;color:#fff;font:inherit;font-size:12px;font-weight:800;cursor:pointer">閉じる</button>'
+          +'</div>'
+          +'<div style="font-size:10.5px;color:#7c8a73;line-height:1.6;margin-top:8px">チェックは自動で保存され、次に明細を開いたときも同じ選択が使われます。</div>';
+        document.body.appendChild(ov);
+        var listEl=card.querySelector("#ivd-list"),sumEl=card.querySelector("#ivd-sum"),navEl=card.querySelector("#ivd-nav");
+        var names=invDestNames();
+        var cur=invDestSelRaw();
+        if(!cur){cur=names.slice();}   /* デフォルト＝すべてチェック */
+        function isOn(v){var k=nz(v);for(var i=0;i<cur.length;i++){if(nz(cur[i])===k)return true;}return false;}
+        function save(){try{localStorage.setItem(INVD_KEY,JSON.stringify(cur));}catch(e){}try{if(window.__syncPushNow)window.__syncPushNow();}catch(e){}}
+        function sums(){
+          var st=invDestStats(y,m).st,inc=0,incN=0;
+          names.forEach(function(n){if(isOn(n)){inc+=((st[nz(n)]||{}).kg||0);incN++;}});
+          sumEl.textContent="反映する納入先："+incN+"件 ／ 合計 "+Math.round(inc*10)/10+"kg";
+        }
+        function render(){
+          var st=invDestStats(y,m).st;
+          navEl.innerHTML='<button type="button" id="ivd-prev" style="width:34px;height:34px;border:1px solid #c9c9c1;background:#fff;border-radius:999px;font-size:16px;font-weight:700;color:#33502c;cursor:pointer;font-family:inherit">‹</button><span style="font-size:13px;font-weight:800;min-width:104px;text-align:center">'+y+'年 '+(m+1)+'月</span><button type="button" id="ivd-next" style="width:34px;height:34px;border:1px solid #c9c9c1;background:#fff;border-radius:999px;font-size:16px;font-weight:700;color:#33502c;cursor:pointer;font-family:inherit">›</button>';
+          navEl.querySelector("#ivd-prev").addEventListener("click",function(){m--;if(m<0){m=11;y--;}render();});
+          navEl.querySelector("#ivd-next").addEventListener("click",function(){m++;if(m>11){m=0;y++;}render();});
+          var h='';
+          if(!names.length){
+            h='<div style="padding:14px;text-align:center;color:#8a9a84;font-size:12px;border:1px dashed #dfe5d8;border-radius:10px">登録された納入先はありません</div>';
+          }
+          names.forEach(function(n){
+            var s=st[nz(n)]||{kg:0,cnt:0};
+            var on=isOn(n);
+            h+='<label style="display:flex;align-items:center;gap:9px;padding:9px 10px;border:1px solid '+(on?'#cfe0c7':'#e6eae1')+';border-radius:10px;background:'+(on?'#f8fbf5':'#fbfbf9')+';margin-bottom:6px;cursor:pointer">'
+              +'<input type="checkbox" data-dv="'+esc2(n)+'"'+(on?' checked':'')+' style="width:20px;height:20px;flex:0 0 auto;accent-color:#6aa84f;margin:0;cursor:pointer">'
+              +'<span style="flex:1 1 auto;min-width:0;font-size:13px;font-weight:800;color:#22392b;word-break:break-all">'+esc2(n)+'</span>'
+              +'<span style="flex:0 0 auto;font-size:11px;font-weight:700;color:#5b6b55;white-space:nowrap">'+s.cnt+'件 / '+Math.round(s.kg*10)/10+'kg</span>'
+              +'</label>';
+          });
+          var un=st[""]||{kg:0,cnt:0};
+          if(un.cnt){
+            h+='<div style="display:flex;align-items:center;gap:9px;padding:9px 10px;border:1px dashed #e3c9b4;border-radius:10px;background:#fffaf5;margin-bottom:6px">'
+              +'<span style="width:20px;flex:0 0 auto;text-align:center;color:#b4542e;font-weight:800">—</span>'
+              +'<span style="flex:1 1 auto;font-size:12.5px;font-weight:800;color:#8a4a1e">納入先が未登録の行（明細に残ります）</span>'
+              +'<span style="flex:0 0 auto;font-size:11px;font-weight:700;color:#8a4a1e;white-space:nowrap">'+un.cnt+'件 / '+Math.round(un.kg*10)/10+'kg</span>'
+              +'</div>';
+          }
+          listEl.innerHTML=h;
+          sums();
+        }
+        listEl.addEventListener("change",function(e){
+          var cb=e.target;
+          if(!cb||cb.tagName!=="INPUT"||cb.type!=="checkbox")return;
+          var v=cb.getAttribute("data-dv"),k=nz(v);
+          if(cb.checked){if(!isOn(v))cur.push(v);}
+          else{cur=cur.filter(function(x){return nz(x)!==k;});}
+          save();sums();
+          var p=cb.parentNode;if(p){p.style.borderColor=cb.checked?'#cfe0c7':'#e6eae1';p.style.background=cb.checked?'#f8fbf5':'#fbfbf9';}
+        });
+        card.querySelector("#ivd-all").addEventListener("click",function(){cur=names.slice();save();render();});
+        card.querySelector("#ivd-none").addEventListener("click",function(){cur=[];save();render();});
+        function close(){if(ov.parentNode)ov.parentNode.removeChild(ov);}
+        card.querySelector("#ivd-x").addEventListener("click",close);
+        card.querySelector("#ivd-ok").addEventListener("click",close);
+        ov.addEventListener("click",function(ev){if(ev.target===ov)close();});
+        render();
+      }
 
       function nz(s){   /* v5.75: 半角カナ・全角英数・空白の表記ゆれを吸収 */
         s=String(s==null?"":s);
